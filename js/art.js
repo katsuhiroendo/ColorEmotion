@@ -174,6 +174,11 @@
       this._vol(0, sec);
       setTimeout(() => { if (!this.playing) this.el.pause(); }, sec * 1000 + 50);
     },
+    /** 読み上げの間だけ音量を下げる（on=true で下げ、false で戻す） */
+    hold(on) {
+      if (!this.playing) return;
+      this._vol(on ? this.level * 0.4 : this.level, on ? 0.4 : 1.2);
+    },
     /** 色の音を引き立てるため一瞬だけ音量を下げる */
     duck() {
       if (!this.playing || !this.gain) return;
@@ -182,6 +187,108 @@
       g.setValueAtTime(g.value, t);
       g.linearRampToValueAtTime(this.level * 0.55, t + 0.08);
       g.linearRampToValueAtTime(this.level, t + 1.4);
+    },
+  };
+
+  // ---------- 質問の読み上げ ----------
+  // 1) voice/manifest.json があれば、Google Cloud TTS で作った高品質な音声（voice/<key>.mp3）を再生する
+  //    （tools/make-voice.mjs で生成。文言が変わったら hash が合わなくなり、その文は 2) に切り替わる）
+  // 2) なければ Web Speech API：端末に入っている日本語の女性の声で、ゆっくり・やわらかく読み上げる。
+  // 声の種類は端末ごとに異なる（iPhone/Mac：Kyoko・O-ren、Windows：Nanami・Haruka・Ayumi、Android/Chrome：Google 日本語 など）。
+  const FEMALE_VOICES = ['Nanami', 'Kyoko', 'O-ren', 'Haruka', 'Ayumi', 'Sayaka', 'Mizuki', 'Google 日本語', 'Shiori', 'Aoi', 'Mayu', 'Flo', 'Sandy', 'Shelley', 'Grandma'];
+  const MALE_VOICES = /Otoya|Hattori|Ichiro|Keita|Daichi|Naoki|Kenji|Takumi|Hiroshi|Eddy|Grandpa|Reed|Rocko|Male|男性/i;
+  const Voice = {
+    supported: typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined',
+    enabled: true, voice: null, timer: null, unlocked: false,
+    files: null, buffers: {}, src: null, srcGain: null,
+    rate: 0.82, pitch: 1.08,
+    init() {
+      // 高品質音声の目録（http(s) で開いたときだけ）
+      if (typeof fetch !== 'undefined' && location.protocol.startsWith('http')) {
+        fetch('voice/manifest.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((m) => {
+          if (!m) return;
+          const lines = CE.data.VOICE_LINES;
+          this.files = {};
+          lines.forEach((l) => { if (m.lines[l.key] && m.lines[l.key].hash === l.hash) this.files[l.key] = `voice/${l.key}.mp3`; });
+          if (this.onready) this.onready();
+        }).catch(() => {});
+      }
+      if (!this.supported) return;
+      const choose = () => { this.voice = this.pick(); };
+      choose();
+      speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', choose);
+    },
+    pick() {
+      const ja = speechSynthesis.getVoices().filter((v) => /^ja/i.test(v.lang) && !MALE_VOICES.test(v.name));
+      if (!ja.length) return null;
+      const score = (v) => {
+        const i = FEMALE_VOICES.findIndex((n) => v.name.includes(n));
+        return (i >= 0 ? 100 - i * 5 : 0) + (/Natural|Enhanced|Premium|拡張|プレミアム|Online/i.test(v.name) ? 30 : 0) + (v.localService ? 2 : 0);
+      };
+      return ja.sort((a, b) => score(b) - score(a))[0];
+    },
+    get available() { return (this.files && Object.keys(this.files).length > 0) || (this.supported && !!(this.voice || this.pick())); },
+    /** 高品質音声を読み込んでおく（WebAudio のバッファにして、iOS でも操作の後に再生できるようにする） */
+    load(key) {
+      const ctx = Sound.ctx;
+      if (!this.files || !this.files[key] || !ctx) return Promise.resolve(null);
+      if (!this.buffers[key]) {
+        this.buffers[key] = fetch(this.files[key]).then((r) => r.arrayBuffer())
+          .then((b) => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej))).catch(() => null);
+      }
+      return this.buffers[key];
+    },
+    preloadAll() { if (this.files) Object.keys(this.files).forEach((k) => this.load(k)); },
+    /** 最初のクリックの中で呼ぶ（iOS は操作の中で一度話さないと、その後も話せない） */
+    unlock() {
+      Sound.ensure();
+      this.preloadAll();
+      if (!this.supported || this.unlocked) return;
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0; u.lang = 'ja-JP';
+      speechSynthesis.speak(u);
+      this.unlocked = true;
+    },
+    say(text, delay = 450, key = null) {
+      this.stop();
+      if (!this.enabled || !Sound.enabled) return;
+      if (key && this.files && this.files[key] && Sound.ctx) {
+        const token = (this.token = (this.token || 0) + 1);
+        this.timer = setTimeout(() => this.load(key).then((buf) => {
+          if (!buf || token !== this.token) { if (!buf) this.sayBrowser(text, 0); return; }
+          const ctx = Sound.ctx;
+          if (ctx.state === 'suspended') ctx.resume();
+          const src = ctx.createBufferSource(), g = ctx.createGain();
+          src.buffer = buf; g.gain.value = 1;
+          src.connect(g).connect(ctx.destination);
+          src.onended = () => { if (this.src === src) { this.src = null; Music.hold(false); } };
+          this.src = src;
+          Music.hold(true);
+          src.start();
+        }), delay);
+        return;
+      }
+      this.sayBrowser(text, delay);
+    },
+    sayBrowser(text, delay) {
+      if (!this.supported) return;
+      if (!this.voice) this.voice = this.pick();
+      if (!this.voice) return; // 日本語の声がない端末では読み上げない
+      const clean = String(text).replace(/<br\s*\/?>/g, '').replace(/<[^>]+>/g, '').replace(/…+/g, '、').replace(/([？！?!])。/g, '$1').replace(/\s+/g, ' ').trim();
+      this.timer = setTimeout(() => {
+        const u = new SpeechSynthesisUtterance(clean);
+        u.voice = this.voice; u.lang = this.voice.lang || 'ja-JP';
+        u.rate = this.rate; u.pitch = this.pitch; u.volume = 1;
+        u.onstart = () => Music.hold(true);
+        u.onend = u.onerror = () => Music.hold(false);
+        speechSynthesis.speak(u);
+      }, delay);
+    },
+    stop() {
+      clearTimeout(this.timer);
+      this.token = (this.token || 0) + 1;
+      if (this.src) { try { this.src.stop(); } catch (e) { /* noop */ } this.src = null; Music.hold(false); }
+      if (this.supported && (speechSynthesis.speaking || speechSynthesis.pending)) { speechSynthesis.cancel(); Music.hold(false); }
     },
   };
 
@@ -350,5 +457,5 @@
     return cv.toDataURL('image/png');
   }
 
-  CE.art = { Ambient, Sound, Music, animateBloom, renderCard, drawBloom, bloomParams };
+  CE.art = { Ambient, Sound, Music, Voice, animateBloom, renderCard, drawBloom, bloomParams };
 })(typeof window !== 'undefined' ? window : globalThis);

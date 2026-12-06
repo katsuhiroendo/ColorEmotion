@@ -22,6 +22,7 @@
 
   // ---------- 画面 ----------
   function show(id) {
+    A.Voice.stop();
     document.querySelectorAll('.screen').forEach((s) => s.removeAttribute('data-active'));
     const el = $('#screen-' + id);
     el.setAttribute('data-active', '');
@@ -247,11 +248,13 @@
       </button>`).join('');
     $('#qCards').querySelectorAll('.card-opt').forEach((b) => b.addEventListener('click', () => {
       state.answers[qid] = b.dataset.id;
+      A.Voice.stop();
       b.classList.add('chosen');
       A.Sound.play(tints[tints.length - 1] || '#C98B8B', 0.7);
       setTimeout(next, 480);
     }));
     show('question');
+    speak(`${q.title}。${view.lead}${q.lead}`, q.id);
   }
 
   // ---------- 調合演出 ----------
@@ -533,11 +536,7 @@
   }
 
   // ---------- はじめの質問（お名前・性別・年代を1ページずつ） ----------
-  const PROFILE_PAGES = [
-    { key: 'nickname', title: 'お名前を教えてください', lead: '心の花カードに入るお名前です。<br>ニックネームでも、空欄のままでも大丈夫です。' },
-    { key: 'gender', title: 'あなたの性別は？', lead: '同じ性別の人の色の好みと比べて、<br>あなたらしさを読み解きます。' },
-    { key: 'age', title: 'あなたの年代は？', lead: '同じ世代の人の色の好みと比べて、<br>より細やかに診断します。' },
-  ];
+  const PROFILE_PAGES = D.PROFILE_PAGES;
   const GENDER_GLYPH = { f: '♀', m: '♂', n: '…' };
   function renderProfile(i) {
     state.pstep = i;
@@ -574,6 +573,7 @@
         </button>`).join('')}</div>`;
       body.querySelectorAll('.card-opt').forEach((b, k) => b.addEventListener('click', () => {
         state[page.key] = page.key === 'age' ? Number(b.dataset.v) : b.dataset.v;
+        A.Voice.stop();
         body.querySelectorAll('.card-opt').forEach((x) => x.classList.toggle('chosen', x === b));
         A.Sound.play(tints[k % tints.length], 0.6);
         setTimeout(() => (i + 1 < PROFILE_PAGES.length ? renderProfile(i + 1) : startBreath()), 480);
@@ -581,7 +581,14 @@
     }
     $('#pBack').textContent = i === 0 ? 'トップへもどる' : 'もどる';
     show('profile');
+    speak(`${page.title}。${page.lead}`, 'p-' + page.key);
     if (page.key === 'nickname' && matchMedia('(pointer: fine)').matches) $('#nickname').focus();
+  }
+
+  // 読み上げ（高品質音声があればそれを、なければ端末の声で）。声のボタンを押し直したときに読み直せるよう覚えておく
+  function speak(text, key) {
+    state.lastSpeech = { text, key, screen: $('[data-active]').id };
+    A.Voice.say(text, 450, key);
   }
 
   function startBreath() {
@@ -619,6 +626,7 @@
 
     // 「アトリエに入る」→ お名前・性別・年代を1ページずつたずねてから、深呼吸へ
     $('#startBtn').addEventListener('click', () => {
+      A.Voice.unlock();
       A.Sound.ensure();
       A.Music.start();
       A.Sound.play('#F3C9CF', 0.6);
@@ -626,6 +634,22 @@
     });
     $('#pBack').addEventListener('click', () => (state.pstep > 0 ? renderProfile(state.pstep - 1) : show('intro')));
     $('#nextBtn').addEventListener('click', next);
+    // 質問の読み上げ（日本語の声がある端末だけボタンを出す）。設定はこの端末に記憶する
+    A.Voice.init();
+    try { if (localStorage.getItem('irokokoro:voice') === 'off') A.Voice.enabled = false; } catch (e) { /* noop */ }
+    const vb = $('#voiceBtn');
+    const syncVoiceBtn = () => { vb.hidden = !A.Voice.available; vb.setAttribute('aria-pressed', String(A.Voice.enabled)); };
+    syncVoiceBtn();
+    A.Voice.onready = syncVoiceBtn;
+    if (A.Voice.supported && speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', syncVoiceBtn);
+    vb.addEventListener('click', () => {
+      A.Voice.enabled = !A.Voice.enabled;
+      A.Voice.unlock();
+      syncVoiceBtn();
+      try { localStorage.setItem('irokokoro:voice', A.Voice.enabled ? 'on' : 'off'); } catch (err) { /* noop */ }
+      if (!A.Voice.enabled) A.Voice.stop();
+      else if (state.lastSpeech && state.lastSpeech.screen === $('[data-active]').id) A.Voice.say(state.lastSpeech.text, 100, state.lastSpeech.key);
+    });
     $('#logoBtn').addEventListener('click', () => { if (confirm('はじめに戻りますか？（塗った色はリセットされます）')) restart(); });
     // 音のON/OFF（BGMと色の音の両方）。設定はこの端末に記憶する
     try { if (localStorage.getItem('irokokoro:sound') === 'off') A.Sound.enabled = false; } catch (e) { /* noop */ }
@@ -634,7 +658,7 @@
       A.Sound.enabled = !A.Sound.enabled;
       e.currentTarget.setAttribute('aria-pressed', String(A.Sound.enabled));
       try { localStorage.setItem('irokokoro:sound', A.Sound.enabled ? 'on' : 'off'); } catch (err) { /* noop */ }
-      if (A.Sound.enabled) { A.Sound.ensure(); A.Music.start(); } else A.Music.stop();
+      if (A.Sound.enabled) { A.Sound.ensure(); A.Music.start(); } else { A.Music.stop(); A.Voice.stop(); }
     });
     // QRコードから直接結果を開いた場合など：最初の操作でBGMを始める（ブラウザの自動再生制限のため）
     const firstTouch = (e) => {

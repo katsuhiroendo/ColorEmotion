@@ -418,6 +418,23 @@
     younger: { 1: '同い年か少し年下の、無邪気な人', 2: '同世代か少し年下の、素直な人', 3: '同世代か少し年下の、明るい人', 4: '年下でも心が通い合う人', 5: '年齢を感じさせない、若々しい心の人', 6: '若々しい心を持った人', 0: '年齢にとらわれない、若々しい心の人' },
   };
 
-  CE.data = { PALETTE, NEUTRALS, ANCHORS, FAMILY_LABEL, WA_COLORS, EMOTIONS, ARCHETYPES, FUTURES, PARTNERS, ITEMS, SPOTS, ACTIONS, QUESTIONS, POOLS, GENDERS, GENDER_HUE, AGES, PARTNER_AGE };
+  // ---------- はじめの質問（お名前・性別・年代を1ページずつ） ----------
+  const PROFILE_PAGES = [
+    { key: 'nickname', title: 'お名前を教えてください', lead: '心の花カードに入るお名前です。<br>ニックネームでも、空欄のままでも大丈夫です。' },
+    { key: 'gender', title: 'あなたの性別は？', lead: '同じ性別の人の色の好みと比べて、<br>あなたらしさを読み解きます。' },
+    { key: 'age', title: 'あなたの年代は？', lead: '同じ世代の人の色の好みと比べて、<br>より細やかに診断します。' },
+  ];
+
+  // ---------- 読み上げる文（tools/make-voice.mjs で音声ファイルを作る元） ----------
+  // key は音声ファイル名（voice/<key>.mp3）。hash で文言の変更を検出し、古い音声は使わない。
+  const speechText = (title, lead) => `${title}。${lead}`
+    .replace(/<br\s*\/?>/g, '').replace(/<[^>]+>/g, '').replace(/…+/g, '、').replace(/([？！?!])。/g, '$1').replace(/\s+/g, ' ').trim();
+  const textHash = (s) => { let h = 2166136261; for (const ch of s) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
+  const VOICE_LINES = [
+    ...PROFILE_PAGES.map((p) => ({ key: 'p-' + p.key, text: speechText(p.title, p.lead) })),
+    ...Object.values(POOLS).flat().map((q) => ({ key: q.id, text: speechText(q.title, q.lead) })),
+  ].map((l) => ({ ...l, hash: textHash(l.text) }));
+
+  CE.data = { PROFILE_PAGES, VOICE_LINES, speechText, textHash, PALETTE, NEUTRALS, ANCHORS, FAMILY_LABEL, WA_COLORS, EMOTIONS, ARCHETYPES, FUTURES, PARTNERS, ITEMS, SPOTS, ACTIONS, QUESTIONS, POOLS, GENDERS, GENDER_HUE, AGES, PARTNER_AGE };
   if (typeof module !== 'undefined' && module.exports) module.exports = CE;
 })(typeof window !== 'undefined' ? window : globalThis);

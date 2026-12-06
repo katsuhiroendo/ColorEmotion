@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500;600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=20261206">
 </head>
 <body>
   <!-- 共有SVGフィルタ（水彩のにじみ・紙の質感） -->
@@ -34,9 +34,14 @@
   <header class="topbar">
     <button class="logo" id="logoBtn" aria-label="はじめに戻る">いろこころ</button>
     <div class="progress" id="progress" aria-hidden="true"></div>
+    <div class="top-tools">
+    <button class="sound-toggle voice-toggle" id="voiceBtn" aria-pressed="true" aria-label="質問の読み上げを切り替え" hidden>
+      <span class="sound-on">🗣 声あり</span><span class="sound-off">声なし</span>
+    </button>
     <button class="sound-toggle" id="soundBtn" aria-pressed="true" aria-label="色の音を切り替え">
       <span class="sound-on">♪ 音あり</span><span class="sound-off">音なし</span>
     </button>
+    </div>
   </header>
 
   <main id="app">
@@ -146,13 +151,13 @@
     </div>
   </div>
 
-  <script src="js/color.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/engine.js"></script>
-  <script src="js/scenes.js"></script>
-  <script src="js/qr.js"></script>
-  <script src="js/share.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/color.js?v=20261206"></script>
+  <script src="js/data.js?v=20261206"></script>
+  <script src="js/engine.js?v=20261206"></script>
+  <script src="js/scenes.js?v=20261206"></script>
+  <script src="js/qr.js?v=20261206"></script>
+  <script src="js/share.js?v=20261206"></script>
+  <script src="js/art.js?v=20261206"></script>
+  <script src="js/app.js?v=20261206"></script>
 </body>
 </html>

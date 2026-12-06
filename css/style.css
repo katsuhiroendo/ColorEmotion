@@ -65,6 +65,15 @@ em { font-style: normal; background: linear-gradient(transparent 62%, rgba(201, 
   border: 1px solid var(--line); background: rgba(255, 255, 255, .55); backdrop-filter: blur(8px);
   border-radius: 99px; padding: 5px 14px; font-size: 12px; color: var(--ink-soft); cursor: pointer;
 }
+.top-tools { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+.sound-toggle, .logo { white-space: nowrap; }
+@media (max-width: 480px) {
+  .top-tools .sound-toggle { padding: 4px 9px; font-size: 11px; }
+  .topbar { gap: 8px; }
+  .logo { font-size: 15px; letter-spacing: .1em; }
+  .progress { gap: 5px !important; }
+}
+.voice-toggle[hidden] { display: none; }
 .sound-toggle .sound-off { display: none; }
 .sound-toggle[aria-pressed="false"] .sound-on { display: none; }
 .sound-toggle[aria-pressed="false"] .sound-off { display: inline; }
