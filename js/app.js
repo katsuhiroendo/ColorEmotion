@@ -708,14 +708,18 @@
       try { localStorage.setItem('irokokoro:sound', A.Sound.enabled ? 'on' : 'off'); } catch (err) { /* noop */ }
       if (A.Sound.enabled) { A.Sound.ensure(); A.Music.start(); } else { A.Music.stop(); A.Voice.stop(); }
     });
-    // QRコードから直接結果を開いた場合など：最初の操作でBGMを始める（ブラウザの自動再生制限のため）
+    // ポータル（こころの小部屋）から来たときは、BGMを途切れさせないよう、ひらいた瞬間に鳴らしてみる
+    // （同じサイト内の移動ならブラウザが許すことがある。許されなければ下の「最初の操作」で始まる）
+    if (A.Sound.enabled && /\/Portal\//.test(document.referrer)) { A.Sound.ensure(); A.Music.start(); }
+    // 最初の操作でBGMを始める（ブラウザの自動再生制限のため）。トップ画面のタップやキー操作でも始める
     const firstTouch = (e) => {
-      if (e.target.closest && e.target.closest('#soundBtn')) return;
-      if ($('#screen-intro').hasAttribute('data-active')) return; // トップ画面では「アトリエに入る」で開始
-      if (!A.Music.playing && A.Sound.enabled) A.Music.start();
+      if (e.target.closest && e.target.closest('#soundBtn, #startBtn')) return;
+      if (!A.Music.playing && A.Sound.enabled) { A.Sound.ensure(); A.Music.start(); }
       window.removeEventListener('pointerdown', firstTouch);
+      window.removeEventListener('keydown', firstTouch);
     };
     window.addEventListener('pointerdown', firstTouch);
+    window.addEventListener('keydown', firstTouch);
     $('#closeModal').addEventListener('click', () => { $('#saveModal').hidden = true; });
     $('#saveModal').addEventListener('click', (e) => { if (e.target.id === 'saveModal') $('#saveModal').hidden = true; });
     updateLastLink();
