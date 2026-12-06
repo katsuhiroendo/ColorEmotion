@@ -243,7 +243,10 @@ test('8アーキタイプがすべて出現し、最大でも30%未満', () => {
   assert.ok(Math.max(...Object.values(cnt.arche)) / N < 0.3);
 });
 test('感情は8種類以上が出現', () => assert.ok(Object.keys(cnt.emo).length >= 8));
-test('理想の相手は6タイプ以上が出現', () => assert.ok(Object.keys(cnt.partner).length >= 6));
+test('理想の相手は8タイプすべてが出現し、どのタイプも8〜18%', () => {
+  assert.strictEqual(Object.keys(cnt.partner).length, 8);
+  for (const v of Object.values(cnt.partner)) assert.ok(v / N > 0.08 && v / N < 0.18, (v / N).toFixed(3));
+});
 test('ラッキーカラーは12色以上が出現', () => assert.ok(Object.keys(cnt.lucky).length >= 12));
 test('基準点が母集団平均と近い (|Δ| < 0.05)', () => {
   assert.ok(Math.abs(mean.p - E.BASELINE.p) < 0.05 && Math.abs(mean.a - E.BASELINE.a) < 0.05 && Math.abs(mean.d - E.BASELINE.d) < 0.05);
@@ -257,6 +260,21 @@ if (process.argv.includes('--calibrate')) {
   const corr = (arr, a, b) => { const n = arr.length, ma = arr.reduce((s, x) => s + x[a], 0) / n, mb = arr.reduce((s, x) => s + x[b], 0) / n;
     let c = 0, va = 0, vb = 0; for (const x of arr) { c += (x[a] - ma) * (x[b] - mb); va += (x[a] - ma) ** 2; vb += (x[b] - mb) ** 2; } return +(c / Math.sqrt(va * vb)).toFixed(2); };
   for (const k in L) console.log(k, JSON.stringify({ p: stat(L[k], 'p'), a: stat(L[k], 'a'), d: stat(L[k], 'd') }), 'corr pa/pd/ad', corr(L[k], 'p', 'a'), corr(L[k], 'p', 'd'), corr(L[k], 'a', 'd'));
+  // 相手タイプ：相手ベクトルの平均・標準偏差 → 原型空間へ写像し、各タイプが1/8になる補正値を反復推定
+  {
+    const T = []; const r3 = E.mulberry32(9);
+    for (let i = 0; i < N; i++) T.push(E.diagnose(randomInput(r3)).raw.partner);
+    const ax = ['p', 'a', 'd'], { PR_M, PR_S } = E.PARTNER_MATCH;
+    const PT_M = ax.map((k) => +(T.reduce((s, x) => s + x[k], 0) / N).toFixed(3));
+    const PT_S = ax.map((k, j) => +Math.sqrt(T.reduce((s, x) => s + (x[k] - PT_M[j]) ** 2, 0) / N).toFixed(3));
+    const pts = T.map((x) => ax.map((k, j) => PR_M[j] + (x[k] - PT_M[j]) / PT_S[j] * PR_S[j]));
+    const P = D.PARTNERS.map((p) => p.pad), b = P.map(() => 0);
+    const share = () => { const c = P.map(() => 0); for (const q of pts) { let bi = 0, bd = Infinity; P.forEach((pp, i) => { const d = (q[0] - pp[0]) ** 2 + (q[1] - pp[1]) ** 2 + (q[2] - pp[2]) ** 2 - b[i]; if (d < bd) { bd = d; bi = i; } }); c[bi]++; } return c.map((x) => x / N); };
+    for (let it = 0; it < 400; it++) { const sh = share(); sh.forEach((x, i) => { b[i] += 0.3 * (1 / P.length - x); }); }
+    const m0 = b.reduce((s, x) => s + x, 0) / b.length;
+    console.log('PARTNER PT_M', JSON.stringify(PT_M), 'PT_S', JSON.stringify(PT_S));
+    console.log('PARTNER_BIAS', JSON.stringify(b.map((x) => +(x - m0).toFixed(4))), 'share', share().map((x) => (x * 100).toFixed(1)).join(' '));
+  }
   // ZCA 白色化行列 W = Σ^(-1/2)（Jacobi 固有値分解）
   const zca = (arr) => {
     const ax = ['p', 'a', 'd'], n = arr.length;

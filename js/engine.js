@@ -148,6 +148,11 @@
   //   情報利得  IG(q)  = H(P) − Σ_o P(o) · H(P(h | o))
   const SEL_FIXED_HES = 0.3; // 選択時は迷い指数を固定し、塗りと回答だけで再現できるようにする
   const KAPPA = 4;
+  // 相手タイプ空間への分布合わせ：PT = 相手ベクトルの母集団平均・標準偏差, PR = タイプ原型の平均・標準偏差
+  const PT_M = [0.305, -0.033, 0.153], PT_S = [0.275, 0.238, 0.26];
+  const PR_M = [0.44, 0.016, 0.145], PR_S = [0.186, 0.442, 0.393];
+  // 相手タイプの補正値（D.PARTNERS の順。tests/engine.test.js --calibrate で推定）
+  const PARTNER_BIAS = [-0.1226, 0.015, -0.0334, -0.0043, 0.0547, 0.0421, -0.0166, 0.065];
   const M_BIAS = v3(-0.18, 0.048, -0.14);
 
   function resolveAnswer(slot, value) {
@@ -365,11 +370,11 @@
     const model = v3(0.6 * eCore.p + 0.3, -0.8 * eCore.a, -0.7 * eCore.d + 0.25);
     const partnerTarget = clampV(add(scale(model, 0.45), calibrate(colorToPAD(theirUmb), 'color'), 0.55));
     // 相手タイプ空間へ分布合わせ（平均・標準偏差のモーメントマッチング）
-    const PT_M = [0.356, 0.08, 0.118], PT_S = [0.272, 0.216, 0.245], PR_M = [0.44, 0.016, 0.145], PR_S = [0.186, 0.442, 0.393];
     const pt = v3(PR_M[0] + (partnerTarget.p - PT_M[0]) / PT_S[0] * PR_S[0],
       PR_M[1] + (partnerTarget.a - PT_M[1]) / PT_S[1] * PR_S[1],
       PR_M[2] + (partnerTarget.d - PT_M[2]) / PT_S[2] * PR_S[2]);
-    const partnerBase = D.PARTNERS.map((p) => ({ p, d: dist(pt, fromArr(p.pad)) })).sort((a, b) => a.d - b.d)[0].p;
+    // 各タイプの「なわばり」の広さの差を、タイプごとの補正値（母集団で各タイプ≒1/8になるよう推定）で打ち消す
+    const partnerBase = D.PARTNERS.map((p, i) => ({ p, d: Math.pow(dist(pt, fromArr(p.pad)), 2) - PARTNER_BIAS[i] })).sort((a, b) => a.d - b.d)[0].p;
     const partner = { ...partnerBase, name: (partnerBase.names && partnerBase.names[gender]) || partnerBase.name };
     const umbPair = C.evaluatePair(myUmb, theirUmb);
     const townA = C.evaluatePair(town, myUmb), townB = C.evaluatePair(town, theirUmb);
@@ -438,7 +443,7 @@
     return {
       scenes: S, hesitation: hes,
       layers: { now: eNow, core: eCore, future: eFuture, momentum: M },
-      raw: { now: rNow, core: rCore, future: rFuture },
+      raw: { now: rNow, core: rCore, future: rFuture, partner: partnerTarget },
       emotion, emotionSecond, emotionConfidence,
       archetype, archetypeKey: key, traits, topTrait,
       notes: { harmony: harmonyNote, tension: tensionNote, hesitation: hesNote, gender: genderNote, age: ageNote },
@@ -458,6 +463,6 @@
     };
   }
 
-  CE.engine = { colorToPAD, regressionPAD, evaluateScene, hesitationIndex, diagnose, chooseQuestion, resolveAnswer, familyOf, hashString, mulberry32, BASELINE };
+  CE.engine = { PARTNER_MATCH: { PT_M, PT_S, PR_M, PR_S }, colorToPAD, regressionPAD, evaluateScene, hesitationIndex, diagnose, chooseQuestion, resolveAnswer, familyOf, hashString, mulberry32, BASELINE };
   if (typeof module !== 'undefined' && module.exports) module.exports = CE;
 })(typeof window !== 'undefined' ? window : globalThis);
