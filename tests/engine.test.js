@@ -27,7 +27,7 @@ function randomInput(rand) {
   // 実際のアプリと同じく、塗り終えた絵から問いを選んでから答える
   const answers = {};
   for (const q of ['q1', 'q2', 'q3']) {
-    const question = E.chooseQuestion(q, { scenes, answers }).question;
+    const question = E.chooseQuestion(q, { scenes, answers }, { rand }).question;
     answers[q] = question.id + '.' + pick(question.options).id;
   }
   const behavior = { sky: [{ time: 1 + rand() * 8, repaints: Math.floor(rand() * 3) }] };
@@ -157,13 +157,20 @@ test('旧形式の回答ID（プール先頭の問い）もそのまま解釈で
   assert.strictEqual(a.emotion.id, b.emotion.id); assert.strictEqual(a.partner.id, b.partner.id);
 });
 test('塗り方によって次の問いが変わり、どの問いも出番がある', () => {
+  // アプリと同じく直近3回ぶんの問いを覚えながら1500回遊ぶ
   const rand = E.mulberry32(5), count = {};
+  let recent = [];
   for (let i = 0; i < 1500; i++) {
-    const inp = randomInput(rand);
-    Object.values(inp.answers).forEach((v) => { const k = v.split('.')[0]; count[k] = (count[k] || 0) + 1; });
+    const inp = randomInput(rand), answers = {}, asked = [];
+    for (const q of ['q1', 'q2', 'q3']) {
+      const sel = E.chooseQuestion(q, { scenes: inp.scenes, answers }, { rand, recent });
+      asked.push(sel.question.id); answers[q] = sel.question.id + '.' + sel.question.options[0].id;
+      count[sel.question.id] = (count[sel.question.id] || 0) + 1;
+    }
+    recent = [...asked, ...recent].slice(0, 9);
   }
   console.log('    → ' + Object.keys(count).sort().map((k) => `${k}:${(count[k] / 15).toFixed(0)}%`).join(' '));
-  for (const pool of Object.values(D.POOLS)) for (const q of pool) assert.ok((count[q.id] || 0) / 1500 > 0.1, q.id + ' が出にくい');
+  for (const pool of Object.values(D.POOLS)) for (const q of pool) assert.ok((count[q.id] || 0) / 1500 > 0.08, q.id + ' が出にくい');
 });
 test('選ばれる問いは決定論的で、情報利得が最大のもの', () => {
   const s1 = E.chooseQuestion('q1', { scenes: sample.scenes, answers: {} });
@@ -174,10 +181,33 @@ test('選ばれる問いは決定論的で、情報利得が最大のもの', ()
   const r = E.diagnose(sample);
   assert.strictEqual(r.path.length, 3);
 });
+test('最近出た問いは後回しになり、続けて遊んでも同じ問いが続かない', () => {
+  const rand = E.mulberry32(21);
+  let recent = [], repeats = 0;
+  for (let i = 0; i < 300; i++) {
+    const inp = randomInput(rand), answers = {}, asked = [];
+    for (const q of ['q1', 'q2', 'q3']) {
+      const sel = E.chooseQuestion(q, { scenes: inp.scenes, answers }, { rand, recent });
+      if (recent.includes(sel.question.id)) repeats++;
+      asked.push(sel.question.id); answers[q] = sel.question.id + '.' + sel.question.options[0].id;
+    }
+    recent = [...asked, ...recent].slice(0, 9);
+  }
+  assert.ok(repeats / 900 < 0.05, `直近3回の問いの再出題 ${(repeats / 9).toFixed(1)}%`);
+});
+test('どの問いも情報利得が最大の VARIETY 倍以上のものから選ばれる', () => {
+  const rand = E.mulberry32(8);
+  for (let i = 0; i < 200; i++) {
+    const inp = randomInput(rand);
+    const sel = E.chooseQuestion('q2', { scenes: inp.scenes, answers: inp.answers }, { rand });
+    const ig = sel.ranking.find((r) => r.id === sel.question.id).ig;
+    assert.ok(ig >= sel.ranking[0].ig * 0.6 - 1e-9);
+  }
+});
 test('v3のURLに出された問いが保存される', () => {
   const fills = {};
   CE.scenes.SCENES.forEach((sc) => { fills[sc.id] = {}; sc.regions.forEach((r) => { fills[sc.id][r.id] = CE.share.SWATCHES[5]; }); });
-  const answers = { q1: 'A3.clock', q2: 'B2.mood', q3: 'C3.sea' };
+  const answers = { q1: 'A6.forest', q2: 'B2.mood', q3: 'C5.lantern' };
   const h = CE.share.encode({ fills, answers, hesitation: 0.1, date: new Date(2026, 11, 15), nickname: '', gender: 'f', age: 3 });
   assert.ok(h.startsWith('r=3.'));
   assert.deepStrictEqual(CE.share.decode(h).answers, answers);

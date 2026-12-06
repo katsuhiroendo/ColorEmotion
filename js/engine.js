@@ -124,9 +124,9 @@
   // 各層の中央値と標準偏差。個人の値を「母集団の中でどこにいるか」に変換して感情空間へ写像する。
   // ZCA白色化：m = 平均, W = Σ^(-1/2)。相関した P/A/D を独立な軸に直し、8タイプが偏りなく出るようにする。
   const CAL = {
-    now: { m: [0.4884,  -0.1704,  0.0133], W: [6.487,  -0.7739,  2.3169,  -0.7739,  4.2288,  -1.7712,  2.3169,  -1.7712,  5.1528] }, 
-    core: { m: [0.53,  -0.1839,  0.055], W: [14.173,  -1.4603,  4.5846,  -1.4603,  6.7425,  -2.5276,  4.5846,  -2.5276,  8.3643] }, 
-    future: { m: [0.5163,  -0.1681,  0.0582], W: [5.9152,  -0.0142,  1.5795,  -0.0142,  4.2956,  -1.3085,  1.5795,  -1.3085,  4.4612] }, 
+    now: { m: [0.4768,  -0.171,  0.0213], W: [5.7105,  -0.1357,  1.5646,  -0.1357,  4.012,  -1.2274,  1.5646,  -1.2274,  4.3526] }, 
+    core: { m: [0.5154,  -0.1864,  0.0535], W: [9.3303,  -0.2217,  2.1084,  -0.2217,  6.3844,  -1.6193,  2.1084,  -1.6193,  6.6891] }, 
+    future: { m: [0.5208,  -0.1769,  0.0527], W: [5.8557,  0.0784,  1.4539,  0.0784,  4.2078,  -1.1632,  1.4539,  -1.1632,  4.2665] }, 
     color: { m: [0.3818, -0.1166, 0.0567], W: [8.1205, -0.6107, 3.2695, -0.6107, 3.2968, -1.5314, 3.2695, -1.5314, 4.9318] }, 
   };
   const CENTER = v3(0.25, 0.0, 0.12);
@@ -149,11 +149,11 @@
   const SEL_FIXED_HES = 0.3; // 選択時は迷い指数を固定し、塗りと回答だけで再現できるようにする
   const KAPPA = 4;
   // 相手タイプ空間への分布合わせ：PT = 相手ベクトルの母集団平均・標準偏差, PR = タイプ原型の平均・標準偏差
-  const PT_M = [0.305, -0.033, 0.153], PT_S = [0.275, 0.238, 0.26];
+  const PT_M = [0.307, -0.032, 0.155], PT_S = [0.271, 0.239, 0.262];
   const PR_M = [0.44, 0.016, 0.145], PR_S = [0.186, 0.442, 0.393];
   // 相手タイプの補正値（D.PARTNERS の順。tests/engine.test.js --calibrate で推定）
-  const PARTNER_BIAS = [-0.1226, 0.015, -0.0334, -0.0043, 0.0547, 0.0421, -0.0166, 0.065];
-  const M_BIAS = v3(-0.18, 0.048, -0.14);
+  const PARTNER_BIAS = [-0.118, 0.0099, -0.0318, -0.0092, 0.0512, 0.0438, -0.0109, 0.0651];
+  const M_BIAS = v3(-0.193, 0.05, -0.106);
 
   function resolveAnswer(slot, value) {
     const pool = D.POOLS[slot];
@@ -199,8 +199,14 @@
   const entropy = (ps) => -ps.reduce((s, p) => s + (p > 1e-12 ? p * Math.log2(p) : 0), 0);
   const normalize = (ws) => { const t = ws.reduce((s, w) => s + w, 0) || 1; return ws.map((w) => w / t); };
 
-  /** partial = { scenes:{…塗り終えた絵}, answers:{…それまでの回答} } → 次に出す問い */
-  function chooseQuestion(slot, partial) {
+  /**
+   * partial = { scenes:{…塗り終えた絵}, answers:{…それまでの回答} } → 次に出す問い
+   * opts.recent … 最近の診断で出した問いID（同じ問いが続かないよう後回しにする）
+   * opts.rand   … 乱数関数。与えると「十分に役立つ問い（情報利得が最大の VARIETY 倍以上）」の中から
+   *               利得に比例した確率で選ぶ。省略時は利得最大の問い（決定論的）。
+   */
+  const VARIETY = 0.6;
+  function chooseQuestion(slot, partial, opts = {}) {
     const H = hypotheses(slot, partial);
     const prior = normalize(H.list.map((c) => Math.exp(-Math.pow(dist(H.x, c.h), 2) / H.tau)));
     const h0 = entropy(prior);
@@ -222,7 +228,20 @@
       return { id: q.id, question: q, ig: h0 - expH };
     }).sort((a, b) => b.ig - a.ig || a.id.localeCompare(b.id));
     const top = prior.map((p, i) => ({ ...H.list[i], p })).sort((a, b) => b.p - a.p).slice(0, 2);
-    return { question: ranking[0].question, ranking, top, entropy: h0 };
+    const recent = opts.recent || [];
+    const best = ranking[0].ig;
+    const useful = ranking.filter((r) => r.ig >= best * VARIETY);
+    const fresh = useful.filter((r) => !recent.includes(r.id));
+    // 役立つ問いが全部最近出ていたら、少し基準をゆるめて新しい問いを探す
+    const wider = ranking.filter((r) => r.ig >= best * 0.4 && !recent.includes(r.id));
+    const cands = fresh.length ? fresh : wider.length ? wider : useful;
+    let chosen = cands[0];
+    if (opts.rand) {
+      const tot = cands.reduce((t, r) => t + r.ig, 0);
+      let u = opts.rand() * tot;
+      chosen = cands.find((r) => (u -= r.ig) <= 0) || cands[cands.length - 1];
+    }
+    return { question: chosen.question, ranking, top, entropy: h0, candidates: cands.map((r) => r.id) };
   }
 
   // ---------- メイン診断 ----------
@@ -248,7 +267,7 @@
     // 問いの道すじ（どの候補を見分けるために、どの問いが選ばれたか）
     const path = ['q1', 'q2', 'q3'].map((slot) => {
       const sel = chooseQuestion(slot, { scenes: input.scenes, answers: input.answers });
-      return { slot, question: asked[slot].title, answer: ans[slot].label, top: sel.top.map((t) => t.label), adaptive: sel.question.id === asked[slot].id };
+      return { slot, id: asked[slot].id, question: asked[slot].title, answer: ans[slot].label, top: sel.top.map((t) => t.label) };
     });
     // 保存URLから復元するときは、記録済みの迷い指数をそのまま使う
     const hes = typeof input.hesitation === 'number' ? input.hesitation : hesitationIndex(input.behavior);

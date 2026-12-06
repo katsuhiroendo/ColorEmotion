@@ -15,7 +15,7 @@
   ];
 
   const state = {
-    step: -1, nickname: '', fills: {}, answers: {}, behavior: {},
+    step: -1, nickname: '', fills: {}, answers: {}, behavior: {}, qviews: {},
     active: null, activeSince: 0, lastPoint: null, result: null, stopBloom: null,
     shareHash: '', restored: false, gender: null, age: null,
   };
@@ -202,18 +202,45 @@
 
   // ---------- 絵カード質問 ----------
   // 塗った絵から「まだ見分けられていない2つの候補」を読み取り、それを最もよく分ける問いを出す
+  // 毎回同じ問いにならないよう、十分に役立つ問いの中からランダムに選び、最近の診断で出た問いは後回しにする
   const ADAPT_LEAD = {
-    q1: (a, b) => `いまの心は「${a}」と「${b}」のあいだで揺れているようです。`,
-    q2: (a, b) => `部屋の色から「${a}」と「${b}」、ふたつの素顔が見えています。`,
-    q3: (a, b) => `扉の色が示す未来は「${a}」か、「${b}」か…。`,
+    q1: [
+      (a, b) => `いまの心は「${a}」と「${b}」のあいだで揺れているようです。`,
+      (a, b) => `空の色に「${a}」と「${b}」、ふたつの気配が映っています。`,
+      (a, b) => `「${a}」なのか、「${b}」なのか…もう少しだけ心の声を聞かせてください。`,
+    ],
+    q2: [
+      (a, b) => `部屋の色から「${a}」と「${b}」、ふたつの素顔が見えています。`,
+      (a, b) => `この部屋の主は「${a}」？ それとも「${b}」？`,
+      (a, b) => `「${a}」と「${b}」の花が、どちらも咲きかけています。`,
+    ],
+    q3: [
+      (a, b) => `扉の色が示す未来は「${a}」か、「${b}」か…。`,
+      (a, b) => `扉の向こうに「${a}」と「${b}」、ふたつの季節が重なっています。`,
+      (a, b) => `これからのあなたは「${a}」へ？ それとも「${b}」へ？`,
+    ],
   };
+  const HISTORY_KEY = 'irokokoro:asked';
+  const recentAsked = () => { try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch (e) { return []; } };
+  function rememberAsked(ids) {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify([...ids, ...recentAsked().filter((x) => !ids.includes(x))].slice(0, 9))); } catch (e) { /* noop */ }
+  }
+  const shuffle = (a) => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
   function renderQuestion(qid) {
-    const sel = E.chooseQuestion(qid, { scenes: scenesInput(), answers: state.answers });
-    const q = sel.question;
+    // 戻って同じ絵のまま来たときは、同じ問い・同じ並びを出す
+    const sig = JSON.stringify([state.fills, ['q1', 'q2', 'q3'].slice(0, ['q1', 'q2', 'q3'].indexOf(qid)).map((k) => state.answers[k])]);
+    let view = state.qviews[qid];
+    if (!view || view.sig !== sig) {
+      const sel = E.chooseQuestion(qid, { scenes: scenesInput(), answers: state.answers }, { rand: Math.random, recent: recentAsked() });
+      const leads = ADAPT_LEAD[qid];
+      view = state.qviews[qid] = { sig, q: sel.question, order: shuffle(sel.question.options),
+        lead: leads[Math.floor(Math.random() * leads.length)](sel.top[0].label, sel.top[1].label) };
+    }
+    const q = view.q;
     $('#qTitle').textContent = q.title;
-    $('#qLead').innerHTML = ADAPT_LEAD[qid](sel.top[0].label, sel.top[1].label) + '<br>' + q.lead;
+    $('#qLead').innerHTML = view.lead + '<br>' + q.lead;
     const tints = Object.values(state.fills).flatMap((f) => Object.values(f));
-    $('#qCards').innerHTML = q.options.map((o, i) => `
+    $('#qCards').innerHTML = view.order.map((o, i) => `
       <button class="card-opt ${state.answers[qid] === q.id + '.' + o.id ? 'chosen' : ''}" data-id="${q.id}.${o.id}">
         <span class="icon-wrap" style="--ic:${C.mix(tints[i % tints.length] || '#F1E6DD', '#FFFFFF', 0.45)}">${SC.icon(o.icon)}</span>
         <span>${o.label}</span>
@@ -251,6 +278,7 @@
     const today = new Date();
     const date = new Date(today.getFullYear(), today.getMonth(), 15);
     state.result = E.diagnose({ scenes: scenesInput(), answers: state.answers, hesitation, now: date, gender: state.gender, age: state.age });
+    rememberAsked(['q1', 'q2', 'q3'].map((k) => String(state.answers[k]).split('.')[0]));
     state.restored = false;
     saveToUrl(hesitation, date);
     setTimeout(() => {
@@ -508,7 +536,7 @@
     if (state.stopBloom) { state.stopBloom(); state.stopBloom = null; }
     // 保存URLから開いた他の人の結果なら、プロフィールも引き継がない
     if (state.restored) Object.assign(state, { nickname: '', gender: null, age: null });
-    Object.assign(state, { step: -1, fills: {}, answers: {}, behavior: {}, active: null, result: null, restored: false, shareHash: '' });
+    Object.assign(state, { step: -1, fills: {}, answers: {}, behavior: {}, qviews: {}, active: null, result: null, restored: false, shareHash: '' });
     $('#nickname').value = state.nickname;
     syncProfile();
     history.replaceState(null, '', location.pathname + location.search);

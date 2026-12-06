@@ -257,7 +257,7 @@
     { name: '「ありがとう」を一日5回言葉にする', pad: [0.7, 0.0, -0.1] }, { name: '好きな音楽を流して料理をする', pad: [0.62, 0.3, 0.0] },
   ];
 
-  // ---------- 絵カード質問（適応型：段ごとに3問のプールから1問を選ぶ） ----------
+  // ---------- 絵カード質問（適応型：段ごとに6問のプールから1問を選ぶ） ----------
   // slot q1 = 心の空のあと（いまの感情を見分ける）/ q2 = 心の部屋のあと（本質）/ q3 = 未来への扉のあと（未来）
   // pad … その選択肢が感情ベクトルに与える向き。選択アルゴリズムでは「その心の状態の人がどれを選びやすいか」の尤度にも使う。
   const o = (id, label, icon, pad, trait, motif) => ({ id, label, icon, pad, trait, motif });
@@ -284,6 +284,27 @@
           o('clock', '時計の秒針', 'clock', [-0.2, 0.15, 0.25], { intellect: 0.1 }, 'cat'),
           o('song', '好きな歌', 'music', [0.2, 0.3, 0.05], { creativity: 0.1 }, 'sketch'),
         ] },
+      { id: 'A4', title: 'いま、手に取りたい飲みものは？', lead: '心が求めている一杯を選んでください。',
+        options: [
+          o('cocoa', 'あたたかいココア', 'tea', [0.3, -0.25, 0.0], { kindness: 0.1 }, 'tea'),
+          o('soda', 'レモンソーダ', 'glass', [0.3, 0.25, 0.0], { passion: 0.1 }, 'star'),
+          o('coffee', 'ブラックコーヒー', 'cup', [-0.2, 0.25, 0.05], { intellect: 0.1 }, 'cat'),
+          o('water', 'ひと口の白湯', 'drop', [-0.15, -0.3, 0.05], { sensitivity: 0.1 }, 'care'),
+        ] },
+      { id: 'A5', title: 'いまの心を照らしている光は？', lead: 'ふと思い浮かんだ光を選んでください。',
+        options: [
+          o('sunrise', '朝焼け', 'sun', [0.15, 0.3, 0.25], { passion: 0.1 }, 'bird'),
+          o('lamp', '部屋の灯り', 'lamp', [0.15, -0.3, 0.25], { intellect: 0.1 }, 'book'),
+          o('firework', '遠くの花火', 'star', [0.1, 0.3, -0.25], { creativity: 0.1 }, 'star'),
+          o('moonlight', '月あかり', 'moon', [0.05, -0.3, -0.25], { sensitivity: 0.1 }, 'care'),
+        ] },
+      { id: 'A6', title: 'いま、心がいちばん行きたい場所は？', lead: '目を閉じて、思い浮かんだ場所へ。',
+        options: [
+          o('beach', '晴れた海辺', 'wave', [0.3, 0.05, -0.3], { kindness: 0.1 }, 'bird'),
+          o('library', '静かな図書館', 'book', [-0.2, -0.05, 0.3], { intellect: 0.1 }, 'book'),
+          o('festival', 'にぎやかなお祭り', 'city', [0.3, 0.1, 0.3], { passion: 0.1 }, 'star'),
+          o('forest', '霧の森', 'leaf', [-0.2, -0.05, -0.3], { sensitivity: 0.1 }, 'cat'),
+        ] },
     ],
     q2: [
       { id: 'B1', title: '休日の部屋で、手に取りたいのは？', lead: 'ひとりで過ごすやさしい午後。',
@@ -307,6 +328,27 @@
           o('diary', '日記帳', 'letter', [-0.05, -0.25, 0.0], { sensitivity: 0.15 }, 'letter'),
           o('charm', 'お守り', 'charm', [0.1, -0.2, -0.25], { kindness: 0.15 }, 'star'),
         ] },
+      { id: 'B4', title: '理想の休日の過ごし方は？', lead: '予定のない一日を、あなたなら。',
+        options: [
+          o('picnic', '公園でピクニック', 'sun', [0.3, 0.25, 0.0], { passion: 0.15 }, 'bird'),
+          o('museum', '美術館めぐり', 'sketch', [-0.15, 0.25, 0.05], { creativity: 0.15 }, 'sketch'),
+          o('nap', 'ゆっくり昼寝', 'moon', [0.25, -0.3, 0.0], { kindness: 0.15 }, 'care'),
+          o('reading', '一日じゅう読書', 'book', [-0.2, -0.25, 0.05], { intellect: 0.15 }, 'book'),
+        ] },
+      { id: 'B5', title: '大切な友だちに贈るなら？', lead: '相手の笑顔を思い浮かべて。',
+        options: [
+          o('bouquet', '季節の花束', 'bouquet', [0.15, 0.25, -0.25], { sensitivity: 0.15 }, 'flower'),
+          o('pen', '名前入りのペン', 'letter', [0.05, -0.25, 0.3], { intellect: 0.15 }, 'letter'),
+          o('ticket', 'ライブのチケット', 'music', [0.2, 0.3, 0.25], { passion: 0.15 }, 'star'),
+          o('aroma', 'アロマキャンドル', 'candle', [0.1, -0.3, -0.25], { kindness: 0.15 }, 'care'),
+        ] },
+      { id: 'B6', title: '窓から見えてほしい景色は？', lead: '毎朝カーテンを開けたときに。',
+        options: [
+          o('peaks', '遠くの山並み', 'mountain', [-0.15, 0.0, 0.3], { intellect: 0.15 }, 'cat'),
+          o('garden', '花の咲く庭', 'bouquet', [0.3, -0.05, -0.3], { kindness: 0.15 }, 'flower'),
+          o('nightview', 'きらめく夜景', 'city', [0.25, 0.1, 0.3], { passion: 0.15 }, 'star'),
+          o('alley', '雨の路地', 'rain', [-0.2, 0.0, -0.3], { sensitivity: 0.15 }, 'tea'),
+        ] },
     ],
     q3: [
       { id: 'C1', title: '扉の向こうで、最初に出会いたいのは？', lead: '未来のあなたを迎えてくれるもの。',
@@ -329,6 +371,27 @@
           o('hill', '丘を登る小道', 'mountain', [-0.2, 0.1, 0.3], { intellect: 0.1 }, 'cat'),
           o('city', '光あふれる街', 'city', [0.25, 0.2, 0.3], { passion: 0.1 }, 'star'),
           o('field', '一面の花畑', 'bouquet', [0.3, 0.0, -0.3], { creativity: 0.1 }, 'flower'),
+        ] },
+      { id: 'C4', title: '一年後のあなたは、どこで目覚めている？', lead: '少し先の朝を想像してください。',
+        options: [
+          o('seaside', '海の見える部屋', 'wave', [0.3, -0.25, 0.0], { kindness: 0.1 }, 'bird'),
+          o('downtown', '都会のアパート', 'city', [0.3, 0.25, 0.0], { passion: 0.1 }, 'star'),
+          o('cabin', '山の小屋', 'mountain', [-0.2, -0.25, 0.1], { intellect: 0.1 }, 'cat'),
+          o('train', '旅先の夜行列車', 'map', [-0.2, 0.25, 0.05], { creativity: 0.1 }, 'sketch'),
+        ] },
+      { id: 'C5', title: '扉の前に、ひとつだけ明かりを灯すなら？', lead: 'これからの道を照らす光。',
+        options: [
+          o('spotlight', 'スポットライト', 'star', [0.15, 0.3, 0.3], { passion: 0.1 }, 'star'),
+          o('candle', '小さなキャンドル', 'candle', [0.1, -0.3, -0.25], { sensitivity: 0.1 }, 'care'),
+          o('lantern', '古いランタン', 'lamp', [0.1, -0.3, 0.25], { intellect: 0.1 }, 'cat'),
+          o('firefly', 'ホタルの光', 'leaf', [0.15, 0.3, -0.25], { creativity: 0.1 }, 'flower'),
+        ] },
+      { id: 'C6', title: '未来のあなたが書く本のタイトルは？', lead: '表紙に浮かんだ言葉を選んでください。',
+        options: [
+          o('adventure', '『はじめての冒険』', 'map', [0.3, 0.1, 0.3], { passion: 0.1 }, 'bird'),
+          o('habit', '『静かな朝の習慣』', 'book', [-0.15, -0.1, 0.3], { intellect: 0.1 }, 'book'),
+          o('thanks', '『ありがとうの手紙』', 'letter', [0.3, 0.0, -0.3], { kindness: 0.1 }, 'letter'),
+          o('dream', '『夢の途中で』', 'moon', [-0.2, 0.05, -0.3], { sensitivity: 0.1 }, 'care'),
         ] },
     ],
   };
