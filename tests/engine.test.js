@@ -133,8 +133,40 @@ test('復元した入力は元の診断と完全に同じ結果になる', () =>
   const pick = (r) => [r.emotion.id, r.archetype.name, r.future.title, r.partner.id, r.partner.compatibility, r.lucky.color.name, r.lucky.item.name, r.future.timeline[0].when, r.traits.map((t) => t.v).join()];
   assert.deepStrictEqual(pick(b), pick(a));
 });
+test('性別・年代がURLに保存され、旧形式(v1)のURLも読める', () => {
+  const fills = {};
+  CE.scenes.SCENES.forEach((sc) => { fills[sc.id] = {}; sc.regions.forEach((r) => { fills[sc.id][r.id] = CE.share.SWATCHES[3]; }); });
+  const answers = { q1: 'sunny', q2: 'book', q3: 'bird' };
+  const d = CE.share.decode(CE.share.encode({ fills, answers, hesitation: 0.2, date: new Date(2026, 11, 15), nickname: 'ゆう', gender: 'm', age: 4 }));
+  assert.strictEqual(d.gender, 'm'); assert.strictEqual(d.age, 4); assert.strictEqual(d.nickname, 'ゆう');
+  const v1 = CE.share.decode('#r=1.' + '3'.repeat(12) + '.000.20.202612');
+  assert.strictEqual(v1.gender, 'n'); assert.strictEqual(v1.age, 0);
+});
+test('性別：男性には女性向けアイテムが出ず、相手は女性の呼び名になる', () => {
+  const rand = E.mulberry32(11);
+  for (let i = 0; i < 400; i++) {
+    const inp = randomInput(rand);
+    const m = E.diagnose({ ...inp, gender: 'm', age: 3 });
+    assert.notStrictEqual(m.lucky.item.g, 'f', m.lucky.item.name);
+    assert.notStrictEqual(m.lucky.action.g, 'f');
+    assert.ok(!/紳士|少年/.test(m.partner.name), m.partner.name);
+    const f = E.diagnose({ ...inp, gender: 'f', age: 3 });
+    assert.notStrictEqual(f.lucky.item.g, 'm');
+    assert.strictEqual(f.profile.partnerLabel, '異性');
+  }
+});
+test('性別・年代は感情や性格タイプ（PAD）を変えず、特性と年齢条件に反映される', () => {
+  const a = E.diagnose({ ...sample, gender: 'f', age: 2 });
+  const b = E.diagnose({ ...sample, gender: 'm', age: 6 });
+  assert.strictEqual(a.emotion.id, b.emotion.id);
+  assert.strictEqual(a.archetype.name, b.archetype.name);
+  assert.notDeepStrictEqual(a.traits.map((t) => t.v), b.traits.map((t) => t.v));
+  assert.ok(a.partner.conds.includes(CE.data.PARTNER_AGE[a.partner.age][2]));
+  assert.ok(b.partner.conds.includes(CE.data.PARTNER_AGE[b.partner.age][6]));
+  assert.ok(a.future.stage.startsWith('20代') && b.future.stage.startsWith('60代'));
+});
 test('壊れたURLは null を返す', () => {
-  for (const bad of ['', '#x=1', '#r=2.abc', '#r=1.zzz.000.10.202612', '#r=1.' + '0'.repeat(12) + '.009.10.202612', '#r=1.' + '0'.repeat(12) + '.000.10.202613']) assert.strictEqual(CE.share.decode(bad), null, bad);
+  for (const bad of ['', '#x=1', '#r=2.abc', '#r=2.' + '0'.repeat(12) + '.000.10.202612.x9', '#r=3.' + '0'.repeat(12) + '.000.10.202612', '#r=1.zzz.000.10.202612', '#r=1.' + '0'.repeat(12) + '.009.10.202612', '#r=1.' + '0'.repeat(12) + '.000.10.202613']) assert.strictEqual(CE.share.decode(bad), null, bad);
 });
 test('QR: 長い日本語ニックネーム付きURLも15型以内に収まり、サイズと機能パターンが正しい', () => {
   const url = 'https://katsuhiroendo.github.io/ColorEmotion/#r=1.' + '~ABCDEF'.repeat(12) + '.123.99.202612.' + encodeURIComponent('あいうえおかきくけこさし') + '/extra/path/for/custom/domain';

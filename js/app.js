@@ -17,7 +17,7 @@
   const state = {
     step: -1, nickname: '', fills: {}, answers: {}, behavior: {},
     active: null, activeSince: 0, lastPoint: null, result: null, stopBloom: null,
-    shareHash: '', restored: false,
+    shareHash: '', restored: false, gender: null, age: null,
   };
 
   // ---------- 画面 ----------
@@ -243,7 +243,7 @@
     const hesitation = Math.round(Math.min(0.99, E.hesitationIndex(behavior)) * 100) / 100;
     const today = new Date();
     const date = new Date(today.getFullYear(), today.getMonth(), 15);
-    state.result = E.diagnose({ scenes: scenesInput(), answers: state.answers, hesitation, now: date });
+    state.result = E.diagnose({ scenes: scenesInput(), answers: state.answers, hesitation, now: date, gender: state.gender, age: state.age });
     state.restored = false;
     saveToUrl(hesitation, date);
     setTimeout(() => {
@@ -263,7 +263,7 @@
 
   // ---------- 結果の保存（URL）と復元 ----------
   function saveToUrl(hesitation, date) {
-    state.shareHash = SH.encode({ fills: state.fills, answers: state.answers, hesitation, date, nickname: state.nickname });
+    state.shareHash = SH.encode({ fills: state.fills, answers: state.answers, hesitation, date, nickname: state.nickname, gender: state.gender, age: state.age });
     history.replaceState(null, '', '#' + state.shareHash);
     SH.remember(state.shareHash);
   }
@@ -271,10 +271,10 @@
   function restoreFromHash(hash) {
     const saved = SH.decode(hash);
     if (!saved) return false;
-    Object.assign(state, { fills: saved.fills, answers: saved.answers, nickname: saved.nickname, step: STEPS.length, restored: true });
+    Object.assign(state, { fills: saved.fills, answers: saved.answers, nickname: saved.nickname, gender: saved.gender, age: saved.age, step: STEPS.length, restored: true });
     state.shareHash = String(hash).replace(/^#/, '');
     history.replaceState(null, '', '#' + state.shareHash);
-    state.result = E.diagnose({ scenes: scenesInput(), answers: saved.answers, hesitation: saved.hesitation, now: saved.date });
+    state.result = E.diagnose({ scenes: scenesInput(), answers: saved.answers, hesitation: saved.hesitation, now: saved.date, gender: saved.gender, age: saved.age });
     const all = Object.values(saved.fills).flatMap((f) => Object.values(f));
     A.Ambient.setColors(all);
     setTint(all[0]);
@@ -343,8 +343,11 @@
     const lc = r.lucky.color;
     const lcText = C.readableTextOn(lc.hex);
     const acc = r.analysis.accessibility;
+    const prof = [D.GENDERS.find((g) => g.id === r.profile.gender), r.profile.age ? { label: r.profile.ageLabel } : null]
+      .filter((x) => x && x.label !== '答えない').map((x) => x.label).join('・');
     $('#result').innerHTML = `
       ${state.restored ? `<p class="restored-note">保存された診断結果を表示しています</p>` : ''}
+      ${prof ? `<p class="restored-note">${prof}の色の傾向と比べて診断しました</p>` : ''}
       <section class="r-hero">
         <p class="r-eyebrow">${name}の心の花</p>
         <canvas id="bloom" aria-label="あなたの色だけで咲いた心の花"></canvas>
@@ -379,6 +382,7 @@
         </div>
         <ul class="notes">
           <li>${r.notes.harmony}</li><li>${r.notes.tension}</li><li>${r.notes.hesitation}</li>
+          ${r.notes.gender ? `<li>${r.notes.gender}</li>` : ''}${r.notes.age ? `<li>${r.notes.age}</li>` : ''}
           <li>いちばん輝いている特性は「${r.topTrait.label}」。</li>
         </ul>
         <p class="r-advice"><b>ひそかな一面：</b>${r.archetype.shadow}</p>
@@ -388,12 +392,13 @@
         <div class="r-label"><b>03</b><h3>未来予測</h3></div>
         <p class="future-title">${r.future.title}</p>
         <p class="meta">いまの空と未来の扉の色の差から読み取った「心の推進力」… ${r.future.momentum}%</p>
+        ${r.future.stage ? `<p class="r-text" style="margin-top:8px">${r.future.stage}</p>` : ''}
         <ul class="timeline">${r.future.timeline.map((t) => `<li><span class="when">${t.label} ・ ${t.when}頃</span><p>${t.text}</p></li>`).join('')}</ul>
         <div class="fortunes">${r.fortunes.map((f) => `<div class="fortune"><small>${f.label}</small><span class="stars">${stars(f.v)}</span></div>`).join('')}</div>
       </section>
 
       <section class="r-card reveal">
-        <div class="r-label"><b>04</b><h3>幸せになれる相手</h3></div>
+        <div class="r-label"><b>04</b><h3>幸せになれる${r.profile.partnerLabel}</h3></div>
         <div class="partner-head">
           <div class="umbrellas">${umbrellaIcon(r.partner.myUmb)}${umbrellaIcon(r.partner.theirUmb)}</div>
           <p class="partner-name">${r.partner.name}</p>
@@ -489,11 +494,22 @@
 
   function restart() {
     if (state.stopBloom) { state.stopBloom(); state.stopBloom = null; }
+    // 保存URLから開いた他の人の結果なら、プロフィールも引き継がない
+    if (state.restored) Object.assign(state, { nickname: '', gender: null, age: null });
     Object.assign(state, { step: -1, fills: {}, answers: {}, behavior: {}, active: null, result: null, restored: false, shareHash: '' });
+    $('#nickname').value = state.nickname;
+    syncProfile();
     history.replaceState(null, '', location.pathname + location.search);
     setTint('#FBF7F2');
     updateLastLink();
     show('intro');
+  }
+
+  function syncProfile() {
+    [['gender', '#genderSeg'], ['age', '#ageSeg']].forEach(([key, sel]) => {
+      $(sel).querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(state[key] !== null && String(state[key]) === x.dataset.v)));
+    });
+    $('#startBtn').disabled = state.gender === null || state.age === null;
   }
 
   function updateLastLink() {
@@ -507,6 +523,23 @@
   function init() {
     A.Ambient.init($('#ambient'));
     buildPalette();
+
+    // 性別・年代の選択（両方選ぶと開始できる）
+    const segs = { gender: $('#genderSeg'), age: $('#ageSeg') };
+    const refreshStart = () => {
+      const ok = state.gender !== null && state.age !== null;
+      $('#startBtn').disabled = !ok;
+      $('#profileNote').classList.toggle('need', !ok && (state.gender !== null || state.age !== null));
+    };
+    Object.entries(segs).forEach(([key, el]) => {
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('button'); if (!b) return;
+        el.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        state[key] = key === 'age' ? Number(b.dataset.v) : b.dataset.v;
+        refreshStart();
+      });
+      el.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+    });
 
     $('#startBtn').addEventListener('click', () => {
       state.nickname = $('#nickname').value.trim();

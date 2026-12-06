@@ -1,6 +1,7 @@
 /* =========================================================
  * いろこころ  share.js ― 診断結果を URL に保存・復元する
- *  形式:  #r=1.<12色>.<回答3桁>.<迷い2桁>.<年月>[.<ニックネーム(UTF-8のbase64url)>]
+ *  形式:  #r=2.<12色>.<回答3桁>.<迷い2桁>.<年月>.<性別f/m/n><年代0-6>[.<ニックネーム(UTF-8のbase64url)>]
+ *         （旧形式 #r=1.… は性別・年代「答えない」として読み込む）
  *   12色 … パレット36色は 0-9a-z の1文字、自由色は "~RRGGBB"
  *  結果はURLのハッシュ（#以降）だけに入るので、サーバーには送られません。
  * ========================================================= */
@@ -29,7 +30,7 @@
     return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
   }
 
-  function encode({ fills, answers, hesitation, date, nickname }) {
+  function encode({ fills, answers, hesitation, date, nickname, gender = 'n', age = 0 }) {
     let cols = '';
     SCENES.forEach((sc) => sc.regions.forEach((r) => {
       const hex = fills[sc.id][r.id].toUpperCase();
@@ -39,7 +40,9 @@
     const ans = QIDS.map((q) => D.QUESTIONS[q].options.findIndex((o) => o.id === answers[q])).join('');
     const hes = String(Math.round(Math.min(0.99, Math.max(0, hesitation)) * 100)).padStart(2, '0');
     const ym = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}`;
-    const parts = ['1', cols, ans, hes, ym];
+    const g = ['f', 'm'].includes(gender) ? gender : 'n';
+    const a = Number.isInteger(+age) && +age >= 0 && +age <= 6 ? +age : 0;
+    const parts = ['2', cols, ans, hes, ym, g + a];
     if (nickname) parts.push(b64urlEncode(nickname));
     return 'r=' + parts.join('.');
   }
@@ -50,10 +53,17 @@
       const s = String(hash || '').replace(/^#/, '');
       if (!s.startsWith('r=')) return null;
       const parts = s.slice(2).split('.');
-      if (parts[0] !== '1' || parts.length < 5) return null;
+      const ver = parts[0];
+      if (!['1', '2'].includes(ver)) return null;
       const [, cols, ans, hes, ym] = parts;
-      if (parts.length > 6) return null;
-      const nickname = parts.length > 5 ? b64urlDecode(parts[5]).slice(0, 12) : '';
+      let gender = 'n', age = 0, rest = parts.slice(5);
+      if (ver === '2') {
+        const prof = rest.shift();
+        if (!/^[fmn][0-6]$/.test(prof || '')) return null;
+        gender = prof[0]; age = +prof[1];
+      }
+      if (parts.length < 5 || rest.length > 1) return null;
+      const nickname = rest.length ? b64urlDecode(rest[0]).slice(0, 12) : '';
       const hexes = [];
       for (let i = 0; i < cols.length;) {
         if (cols[i] === '~') {
@@ -76,7 +86,7 @@
       if (!/^\d{2}$/.test(hes) || !/^\d{6}$/.test(ym)) return null;
       const y = +ym.slice(0, 4), m = +ym.slice(4);
       if (m < 1 || m > 12) return null;
-      return { fills, answers, hesitation: +hes / 100, date: new Date(y, m - 1, 15), nickname };
+      return { fills, answers, hesitation: +hes / 100, date: new Date(y, m - 1, 15), nickname, gender, age };
     } catch (e) {
       return null;
     }

@@ -146,6 +146,7 @@
    *   scenes: { sky:[{id,weight,hex}], room:[...], door:[...], love:[...] },
    *   answers: { q1:'sunny', q2:'tea', q3:'star' },
    *   behavior: { sky:[{time,repaints}], ... },
+   *   gender: 'f' | 'm' | 'n',  age: 1〜6（10代〜60代以上）| 0（答えない）,
    *   now: Date
    * }
    */
@@ -201,14 +202,29 @@
     const coolRatio = allColors.filter((c) => ['green', 'blue', 'purple'].includes(familyOf(c))).length / allColors.length;
     const avgHarmony = (S.sky.harmony + S.room.harmony + S.door.harmony + S.love.harmony) / 4;
     const avgTension = (S.sky.tension + S.room.tension + S.door.tension + S.love.tension) / 4;
+    // ---- プロフィール補正（性別・年代） ----
+    // ※ PAD（感情の層）は変えず、「同じ性別・年代の典型からどれだけ離れているか」を個性として読む
+    const gender = ['f', 'm'].includes(input.gender) ? input.gender : 'n';
+    const ageInfo = D.AGES.find((a) => a.id === Number(input.age)) || D.AGES.find((a) => a.id === 0);
+    const weighted = ['sky', 'room', 'door', 'love'].flatMap((k) => input.scenes[k].map((r) => ({ c: C.makeColor(r.hex), w: r.weight })));
+    let typicality = 0;
+    if (gender !== 'n') {
+      const peak = D.GENDER_HUE[gender] * Math.PI / 180;
+      let num = 0, den = 0;
+      weighted.forEach(({ c, w }) => { const k = w * C.chroma(c.hsl); num += k * Math.cos(c.hsl.h * Math.PI / 180 - peak); den += k; });
+      typicality = den > 1e-6 ? num / den : 0; // -1..1（1 = その性別に多い色相の好み）
+    }
+    const avgChroma = weighted.reduce((s, x) => s + x.w * C.chroma(x.c.hsl), 0) / weighted.reduce((s, x) => s + x.w, 0);
+    const vividness = (avgChroma - ageInfo.c) / 0.066; // 同年代の平均と比べた鮮やかさ（標準偏差単位）
+    const atypical = gender === 'n' ? 0 : -typicality;
     const tb = (t) => [ans.q1, ans.q2, ans.q3].reduce((s, o) => s + (o.trait[t] || 0), 0);
     const toScore = (x) => Math.round(30 + 65 * sigmoid(x));
     const traits = [
-      { id: 'passion', label: '情熱', v: toScore(2.2 * centered.a + 1.5 * (avgTension - 0.3) + 1.6 * (warmRatio - 0.4) + 4 * tb('passion')) },
+      { id: 'passion', label: '情熱', v: toScore(2.2 * centered.a + 1.5 * (avgTension - 0.3) + 1.6 * (warmRatio - 0.4) + 4 * tb('passion') + 0.35 * vividness) },
       { id: 'kindness', label: 'やさしさ', v: toScore(2.0 * centered.p - 1.5 * centered.d + 1.8 * avgHarmony - 0.4 + 4 * tb('kindness')) },
       { id: 'intellect', label: '知性', v: toScore(2.0 * centered.d - 1.4 * centered.a + 1.6 * (coolRatio - 0.4) + 4 * tb('intellect')) },
-      { id: 'sensitivity', label: '感受性', v: toScore(3.0 * (hes - 0.35) - 1.2 * centered.d + 1.5 * (hueSpread - 0.4) + 4 * tb('sensitivity')) },
-      { id: 'creativity', label: '創造性', v: toScore(3.0 * (hueSpread - 0.4) + 1.5 * (avgTension - 0.3) + 4 * tb('creativity')) },
+      { id: 'sensitivity', label: '感受性', v: toScore(3.0 * (hes - 0.35) - 1.2 * centered.d + 1.5 * (hueSpread - 0.4) + 4 * tb('sensitivity') + 0.4 * atypical) },
+      { id: 'creativity', label: '創造性', v: toScore(3.0 * (hueSpread - 0.4) + 1.5 * (avgTension - 0.3) + 4 * tb('creativity') + 0.6 * atypical + 0.2 * Math.abs(vividness)) },
     ];
     const topTrait = [...traits].sort((a, b) => b.v - a.v)[0];
 
@@ -227,6 +243,20 @@
       : hes < 0.25
         ? '迷わず色を決めた潔さは、直感を信じられる心の強さの表れ。'
         : '迷いすぎず急ぎすぎない選び方は、心のバランスが取れている証。';
+
+    const genderNote = gender === 'f'
+      ? (typicality > 0.35 ? '女性に好まれやすい桃色〜赤紫の系統を素直に選ぶ、自分の感性に正直な人です。'
+        : typicality < -0.2 ? '一般的な女性の色の好みにとらわれず、自分の感覚を信じて色を選べる人です。'
+          : '女性らしいやわらかさと、凛とした落ち着きをバランスよく併せ持っています。')
+      : gender === 'm'
+        ? (typicality > 0.35 ? '男性に好まれやすい青〜青緑の系統を選ぶ、落ち着きと安定感の持ち主です。'
+          : typicality < -0.2 ? '男性には珍しい暖かな色も自然に選べる、やわらかな感受性の持ち主です。'
+            : '冷静さとあたたかさをバランスよく併せ持つ、包容力のある人です。')
+        : '';
+    const ageNote = ageInfo.id === 0 ? ''
+      : vividness > 1 ? `${ageInfo.label}の平均よりも鮮やかな色を選ぶ、若々しい好奇心とエネルギーの持ち主です。`
+        : vividness < -1 ? `${ageInfo.label}の平均よりも落ち着いた深みのある色を選ぶ、成熟した審美眼の持ち主です。`
+          : `${ageInfo.label}らしい感覚と自分らしさのバランスが取れた色選びです。`;
 
     // ---- 未来 ----
     const M = sub(eFuture, eNow);
@@ -253,7 +283,8 @@
     const pt = v3(PR_M[0] + (partnerTarget.p - PT_M[0]) / PT_S[0] * PR_S[0],
       PR_M[1] + (partnerTarget.a - PT_M[1]) / PT_S[1] * PR_S[1],
       PR_M[2] + (partnerTarget.d - PT_M[2]) / PT_S[2] * PR_S[2]);
-    const partner = D.PARTNERS.map((p) => ({ p, d: dist(pt, fromArr(p.pad)) })).sort((a, b) => a.d - b.d)[0].p;
+    const partnerBase = D.PARTNERS.map((p) => ({ p, d: dist(pt, fromArr(p.pad)) })).sort((a, b) => a.d - b.d)[0].p;
+    const partner = { ...partnerBase, name: (partnerBase.names && partnerBase.names[gender]) || partnerBase.name };
     const umbPair = C.evaluatePair(myUmb, theirUmb);
     const townA = C.evaluatePair(town, myUmb), townB = C.evaluatePair(town, theirUmb);
     const compatibility = Math.round(clamp(72 + 18 * umbPair.harmony + 6 * ((townA.harmony + townB.harmony) / 2) - 8 * Math.abs(umbPair.tension - 0.35), 58, 99));
@@ -261,7 +292,7 @@
     // 決定論的シャッフルで5条件中4つ + 色にまつわる条件
     for (let i = conds.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [conds[i], conds[j]] = [conds[j], conds[i]]; }
     const theirFam = D.FAMILY_LABEL[familyOf(theirUmb)];
-    const partnerConds = [...conds.slice(0, 4), `${theirFam}の色が似合う、または好きな人`];
+    const partnerConds = [...conds.slice(0, 3), D.PARTNER_AGE[partner.age][ageInfo.id], `${theirFam}の色が似合う、または好きな人`];
 
     // ---- ラッキー ----
     const target = clampV(add(eNow, sub(IDEAL, eNow), 0.4));
@@ -282,9 +313,10 @@
     const scoreThing = (t, famBonus) => dist(fromArr(t.pad), target)
       - (famBonus && t.fam === luckyColor.fam ? 0.12 : 0)
       - (motifs.includes(t.motif) ? 0.1 : 0);
-    const item = [...D.ITEMS].sort((a, b) => scoreThing(a, true) - scoreThing(b, true))[0];
+    const forMe = (t) => !t.g || gender === 'n' || t.g === gender;
+    const item = [...D.ITEMS].filter(forMe).sort((a, b) => scoreThing(a, true) - scoreThing(b, true))[0];
     const spot = [...D.SPOTS].sort((a, b) => scoreThing(a) - scoreThing(b))[0];
-    const action = [...D.ACTIONS].sort((a, b) => scoreThing(a) - scoreThing(b))[0];
+    const action = [...D.ACTIONS].filter(forMe).sort((a, b) => scoreThing(a) - scoreThing(b))[0];
     const luckyNumber = (hashString(allHex) % 9) + 1;
     const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
     const luckyDay = weekdays[Math.round(((luckyColor.color.hsl.h % 360) / 360) * 6)];
@@ -323,8 +355,9 @@
       raw: { now: rNow, core: rCore, future: rFuture },
       emotion, emotionSecond, emotionConfidence,
       archetype, archetypeKey: key, traits, topTrait,
-      notes: { harmony: harmonyNote, tension: tensionNote, hesitation: hesNote },
-      future: { ...future, key: futureKey, timeline, momentum },
+      notes: { harmony: harmonyNote, tension: tensionNote, hesitation: hesNote, gender: genderNote, age: ageNote },
+      profile: { gender, age: ageInfo.id, ageLabel: ageInfo.label, typicality, vividness, partnerLabel: gender === 'n' ? '相手' : '異性' },
+      future: { ...future, key: futureKey, timeline, momentum, stage: ageInfo.stage },
       partner: { ...partner, target: partnerTarget, conds: partnerConds, compatibility, myUmb: myUmb.hex, theirUmb: theirUmb.hex },
       lucky: { color: luckyColor, sub: subLucky, item, spot, action, number: luckyNumber, day: luckyDay + '曜日', palette: luckyPalette },
       fortunes,
