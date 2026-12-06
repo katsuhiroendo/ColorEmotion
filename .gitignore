@@ -1,3 +1,5 @@
 .DS_Store
 node_modules/
 .claude/settings.local.json
+# BGM の元ファイル（32MB）。公開用は再エンコードした BGM/bgm.mp3
+BGM/M13_Piano_long_BPM73.mp3

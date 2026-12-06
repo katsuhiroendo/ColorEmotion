@@ -1,6 +1,6 @@
 /* =========================================================
  * いろこころ  art.js
- * 背景の光の粒 / 色の音（共感覚サウンド）/ 心の花（Soul Bloom）/ 結果カード画像
+ * 背景の光の粒 / 色の音（共感覚サウンド）/ BGM / 心の花（Soul Bloom）/ 結果カード画像
  * ========================================================= */
 (function (root) {
   'use strict';
@@ -97,6 +97,7 @@
     play(hex, gainMul = 1) {
       if (!this.enabled) return;
       const ctx = this.ensure(); if (!ctx) return;
+      Music.duck();
       const f = this.freqOf(hex), t = ctx.currentTime;
       [1, 2.01, 3.0].forEach((m, i) => {
         const o = ctx.createOscillator(), g = ctx.createGain();
@@ -112,6 +113,75 @@
     },
     chord(hexes) {
       hexes.forEach((h, i) => setTimeout(() => this.play(h, 0.8), i * 140));
+    },
+  };
+
+  // ---------- BGM（ループ再生・フェード・色の音が鳴る間は少し下げる） ----------
+  const Music = {
+    src: 'BGM/bgm.mp3', level: 0.6, el: null, gain: null, playing: false, wanted: false, fadeTimer: null,
+    setup() {
+      if (this.el) return;
+      const el = new Audio();
+      el.src = this.src; el.loop = true; el.preload = 'auto';
+      this.el = el;
+      // http(s) では WebAudio の GainNode で音量を制御（iOS は audio.volume が効かないため）。
+      // file:// ではメディアが別オリジン扱いで無音になるので audio.volume を使う。
+      const ctx = location.protocol.startsWith('http') ? Sound.ensure() : null;
+      if (ctx && ctx.createMediaElementSource) {
+        const node = ctx.createMediaElementSource(el);
+        this.gain = ctx.createGain();
+        this.gain.gain.value = 0;
+        node.connect(this.gain).connect(ctx.destination);
+      } else {
+        el.volume = 0;
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (!this.el) return;
+        if (document.hidden) this.el.pause();
+        else if (this.playing) this.el.play().catch(() => {});
+      });
+    },
+    _vol(v, sec) {
+      if (this.gain) {
+        const t = Sound.ctx.currentTime, g = this.gain.gain;
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(g.value, t);
+        g.linearRampToValueAtTime(v, t + sec);
+      } else {
+        clearInterval(this.fadeTimer);
+        const el = this.el, from = el.volume, steps = Math.max(1, Math.round(sec * 30));
+        let i = 0;
+        this.fadeTimer = setInterval(() => {
+          i++; el.volume = Math.min(1, Math.max(0, from + (v - from) * (i / steps)));
+          if (i >= steps) clearInterval(this.fadeTimer);
+        }, 1000 / 30);
+      }
+    },
+    /** ユーザー操作（クリック等）の中で呼ぶこと */
+    start() {
+      this.wanted = true;
+      if (!Sound.enabled) return;
+      this.setup();
+      if (Sound.ctx && Sound.ctx.state === 'suspended') Sound.ctx.resume();
+      this.el.play().then(() => {
+        this.playing = true;
+        this._vol(this.level, 3);
+      }).catch(() => { this.playing = false; });
+    },
+    stop(sec = 1.2) {
+      if (!this.el || !this.playing) return;
+      this.playing = false;
+      this._vol(0, sec);
+      setTimeout(() => { if (!this.playing) this.el.pause(); }, sec * 1000 + 50);
+    },
+    /** 色の音を引き立てるため一瞬だけ音量を下げる */
+    duck() {
+      if (!this.playing || !this.gain) return;
+      const t = Sound.ctx.currentTime, g = this.gain.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(this.level * 0.55, t + 0.08);
+      g.linearRampToValueAtTime(this.level, t + 1.4);
     },
   };
 
@@ -280,5 +350,5 @@
     return cv.toDataURL('image/png');
   }
 
-  CE.art = { Ambient, Sound, animateBloom, renderCard, drawBloom, bloomParams };
+  CE.art = { Ambient, Sound, Music, animateBloom, renderCard, drawBloom, bloomParams };
 })(typeof window !== 'undefined' ? window : globalThis);

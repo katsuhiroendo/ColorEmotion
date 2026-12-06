@@ -500,7 +500,7 @@
     const last = SH.lastSaved();
     const a = $('#lastResult');
     a.hidden = !(last && SH.decode(last));
-    a.onclick = (e) => { e.preventDefault(); restoreFromHash(last); };
+    a.onclick = (e) => { e.preventDefault(); A.Music.start(); restoreFromHash(last); };
   }
 
   // ---------- 起動 ----------
@@ -511,6 +511,7 @@
     $('#startBtn').addEventListener('click', () => {
       state.nickname = $('#nickname').value.trim();
       A.Sound.ensure();
+      A.Music.start();
       A.Sound.play('#F3C9CF', 0.6);
       show('breath');
       const txt = $('#breathText');
@@ -521,10 +522,23 @@
     });
     $('#nextBtn').addEventListener('click', next);
     $('#logoBtn').addEventListener('click', () => { if (confirm('はじめに戻りますか？（塗った色はリセットされます）')) restart(); });
+    // 音のON/OFF（BGMと色の音の両方）。設定はこの端末に記憶する
+    try { if (localStorage.getItem('irokokoro:sound') === 'off') A.Sound.enabled = false; } catch (e) { /* noop */ }
+    $('#soundBtn').setAttribute('aria-pressed', String(A.Sound.enabled));
     $('#soundBtn').addEventListener('click', (e) => {
       A.Sound.enabled = !A.Sound.enabled;
       e.currentTarget.setAttribute('aria-pressed', String(A.Sound.enabled));
+      try { localStorage.setItem('irokokoro:sound', A.Sound.enabled ? 'on' : 'off'); } catch (err) { /* noop */ }
+      if (A.Sound.enabled) { A.Sound.ensure(); A.Music.start(); } else A.Music.stop();
     });
+    // QRコードから直接結果を開いた場合など：最初の操作でBGMを始める（ブラウザの自動再生制限のため）
+    const firstTouch = (e) => {
+      if (e.target.closest && e.target.closest('#soundBtn')) return;
+      if ($('#screen-intro').hasAttribute('data-active')) return; // トップ画面では「アトリエに入る」で開始
+      if (!A.Music.playing && A.Sound.enabled) A.Music.start();
+      window.removeEventListener('pointerdown', firstTouch);
+    };
+    window.addEventListener('pointerdown', firstTouch);
     $('#closeModal').addEventListener('click', () => { $('#saveModal').hidden = true; });
     $('#saveModal').addEventListener('click', (e) => { if (e.target.id === 'saveModal') $('#saveModal').hidden = true; });
     updateLastLink();
