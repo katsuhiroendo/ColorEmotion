@@ -3,7 +3,7 @@
  * ========================================================= */
 (function () {
   'use strict';
-  const { color: C, data: D, engine: E, scenes: SC, art: A } = window.CE;
+  const { color: C, data: D, engine: E, scenes: SC, art: A, qr: QR, share: SH } = window.CE;
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -17,6 +17,7 @@
   const state = {
     step: -1, nickname: '', fills: {}, answers: {}, behavior: {},
     active: null, activeSince: 0, lastPoint: null, result: null, stopBloom: null,
+    shareHash: '', restored: false,
   };
 
   // ---------- 画面 ----------
@@ -236,18 +237,69 @@
       if (i < msgs.length) { el.style.opacity = 0; setTimeout(() => { el.textContent = msgs[i]; el.style.opacity = 1; }, 300); }
     }, 950);
     // 診断
-    const scenes = {};
-    SC.SCENES.forEach((sc) => {
-      scenes[sc.id] = sc.regions.map((r) => ({ id: r.id, weight: r.weight, hex: state.fills[sc.id][r.id] }));
-    });
     const behavior = {};
     Object.entries(state.behavior).forEach(([k, v]) => { behavior[k] = Object.values(v); });
-    state.result = E.diagnose({ scenes, answers: state.answers, behavior, now: new Date() });
+    // URLに保存する値（2桁に丸めた迷い指数・年月）で診断し、復元時と完全に同じ結果にする
+    const hesitation = Math.round(Math.min(0.99, E.hesitationIndex(behavior)) * 100) / 100;
+    const today = new Date();
+    const date = new Date(today.getFullYear(), today.getMonth(), 15);
+    state.result = E.diagnose({ scenes: scenesInput(), answers: state.answers, hesitation, now: date });
+    state.restored = false;
+    saveToUrl(hesitation, date);
     setTimeout(() => {
       clearInterval(iv);
       A.Ambient.swirl(false);
       renderResult(state.result);
     }, 4000);
+  }
+
+  function scenesInput() {
+    const scenes = {};
+    SC.SCENES.forEach((sc) => {
+      scenes[sc.id] = sc.regions.map((r) => ({ id: r.id, weight: r.weight, hex: state.fills[sc.id][r.id] }));
+    });
+    return scenes;
+  }
+
+  // ---------- 結果の保存（URL）と復元 ----------
+  function saveToUrl(hesitation, date) {
+    state.shareHash = SH.encode({ fills: state.fills, answers: state.answers, hesitation, date, nickname: state.nickname });
+    history.replaceState(null, '', '#' + state.shareHash);
+    SH.remember(state.shareHash);
+  }
+
+  function restoreFromHash(hash) {
+    const saved = SH.decode(hash);
+    if (!saved) return false;
+    Object.assign(state, { fills: saved.fills, answers: saved.answers, nickname: saved.nickname, step: STEPS.length, restored: true });
+    state.shareHash = String(hash).replace(/^#/, '');
+    history.replaceState(null, '', '#' + state.shareHash);
+    state.result = E.diagnose({ scenes: scenesInput(), answers: saved.answers, hesitation: saved.hesitation, now: saved.date });
+    const all = Object.values(saved.fills).flatMap((f) => Object.values(f));
+    A.Ambient.setColors(all);
+    setTint(all[0]);
+    renderResult(state.result);
+    return true;
+  }
+
+  function shareSection() {
+    const url = SH.urlFor(state.shareHash);
+    let qrSvg = '';
+    try { qrSvg = QR.toSVG(QR.encode(url)); } catch (e) { qrSvg = '<p class="meta">URLが長すぎるためQRコードを作れませんでした。</p>'; }
+    const local = location.protocol === 'file:';
+    return `
+      <section class="r-card reveal share-card">
+        <div class="r-label"><b>07</b><h3>結果を保存する</h3></div>
+        <div class="share">
+          <div class="share-qr">${qrSvg}</div>
+          <div class="share-body">
+            <p class="r-text">このQRコードを読み取るか、下のURLを開くと、いつでもこの診断結果をもう一度ひらけます。スマートフォンで読み取って持ち歩いたり、大切な人に見せたりしてください。</p>
+            <div class="share-url"><input id="shareUrl" type="text" readonly value="${esc(url)}" aria-label="診断結果のURL"><button class="btn btn-ghost btn-sm" id="copyUrl">コピー</button></div>
+            ${navigator.share ? '<button class="btn btn-ghost btn-sm" id="nativeShare">共有する</button>' : ''}
+            <p class="meta">${local ? '※ いまはパソコン内のファイルとして開いているため、このURLは他の端末では開けません。公開サイトから診断すると、どこでも開けるQRコードになります。' : '※ 結果はURLの中だけに記録され、サーバーには送信されません。'}${state.nickname ? 'お名前もURLに含まれます。' : ''}</p>
+          </div>
+        </div>
+      </section>`;
   }
 
   // ---------- 結果 ----------
@@ -292,6 +344,7 @@
     const lcText = C.readableTextOn(lc.hex);
     const acc = r.analysis.accessibility;
     $('#result').innerHTML = `
+      ${state.restored ? `<p class="restored-note">保存された診断結果を表示しています</p>` : ''}
       <section class="r-hero">
         <p class="r-eyebrow">${name}の心の花</p>
         <canvas id="bloom" aria-label="あなたの色だけで咲いた心の花"></canvas>
@@ -392,9 +445,11 @@
         </details>
       </section>
 
+      ${shareSection()}
+
       <div class="r-actions">
         <button class="btn btn-primary" id="saveBtn">心の花カードを保存</button>
-        <button class="btn btn-ghost" id="againBtn">もう一度塗る</button>
+        <button class="btn btn-ghost" id="againBtn">${state.restored ? '自分も塗ってみる' : 'もう一度塗る'}</button>
       </div>
       <p class="disclaimer">※ 本診断は色彩心理学の知見をもとにしたエンターテインメントです。医学的・心理学的な診断ではありません。</p>
     `;
@@ -412,19 +467,40 @@
     document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
 
     $('#saveBtn').addEventListener('click', async () => {
-      const url = await A.renderCard(r, state.nickname);
+      let qr = null;
+      try { qr = QR.encode(SH.urlFor(state.shareHash)); } catch (e) { qr = null; }
+      const url = await A.renderCard(r, state.nickname, qr);
       $('#saveImg').src = url;
       $('#saveLink').href = url;
       $('#saveModal').hidden = false;
     });
     $('#againBtn').addEventListener('click', restart);
+    $('#copyUrl').addEventListener('click', async (e) => {
+      const input = $('#shareUrl');
+      try { await navigator.clipboard.writeText(input.value); }
+      catch (err) { input.select(); document.execCommand('copy'); }
+      e.currentTarget.textContent = 'コピーしました';
+    });
+    const ns = $('#nativeShare');
+    if (ns) ns.addEventListener('click', () => {
+      navigator.share({ title: 'いろこころ ― 心の花', text: `わたしの心の花は「${r.archetype.name}」でした`, url: $('#shareUrl').value }).catch(() => {});
+    });
   }
 
   function restart() {
     if (state.stopBloom) { state.stopBloom(); state.stopBloom = null; }
-    Object.assign(state, { step: -1, fills: {}, answers: {}, behavior: {}, active: null, result: null });
+    Object.assign(state, { step: -1, fills: {}, answers: {}, behavior: {}, active: null, result: null, restored: false, shareHash: '' });
+    history.replaceState(null, '', location.pathname + location.search);
     setTint('#FBF7F2');
+    updateLastLink();
     show('intro');
+  }
+
+  function updateLastLink() {
+    const last = SH.lastSaved();
+    const a = $('#lastResult');
+    a.hidden = !(last && SH.decode(last));
+    a.onclick = (e) => { e.preventDefault(); restoreFromHash(last); };
   }
 
   // ---------- 起動 ----------
@@ -451,6 +527,10 @@
     });
     $('#closeModal').addEventListener('click', () => { $('#saveModal').hidden = true; });
     $('#saveModal').addEventListener('click', (e) => { if (e.target.id === 'saveModal') $('#saveModal').hidden = true; });
+    updateLastLink();
+    // QRコード／保存URLから開かれた場合は結果を直接表示
+    if (location.hash.startsWith('#r=')) restoreFromHash(location.hash);
+    window.addEventListener('hashchange', () => { if (location.hash.startsWith('#r=') && location.hash.slice(1) !== state.shareHash) restoreFromHash(location.hash); });
   }
   init();
 })();

@@ -158,7 +158,8 @@
     for (const q of ['q1', 'q2', 'q3']) {
       ans[q] = D.QUESTIONS[q].options.find((o) => o.id === input.answers[q]) || D.QUESTIONS[q].options[0];
     }
-    const hes = hesitationIndex(input.behavior);
+    // 保存URLから復元するときは、記録済みの迷い指数をそのまま使う
+    const hes = typeof input.hesitation === 'number' ? input.hesitation : hesitationIndex(input.behavior);
     const allHex = ['sky', 'room', 'door', 'love'].flatMap((k) => input.scenes[k].map((r) => r.hex)).join('');
     const rand = mulberry32(hashString(allHex + Object.values(input.answers).join('')));
     const pick = (arr) => arr[Math.floor(rand() * arr.length)];

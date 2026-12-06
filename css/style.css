@@ -397,3 +397,20 @@ main { position: relative; z-index: 1; }
   .progress { gap: 6px; }
   .progress i { width: 8px; height: 8px; }
 }
+
+/* ---------- 結果の保存（QR） ---------- */
+.share { display: grid; gap: 20px; align-items: center; }
+@media (min-width: 680px) { .share { grid-template-columns: 200px 1fr; } }
+.share-qr { width: 200px; margin: 0 auto; padding: 10px; background: #fff; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); }
+.share-qr svg { display: block; width: 100%; height: auto; }
+.share-url { display: flex; gap: 8px; margin-bottom: 10px; }
+.share-url input {
+  flex: 1; min-width: 0; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .8); font-size: 12px; color: var(--ink-soft);
+}
+.btn-sm { padding: 9px 18px; font-size: 13px; letter-spacing: .08em; }
+.restored-note {
+  text-align: center; font-size: 12px; color: var(--gold); letter-spacing: .2em; margin: 0 0 6px;
+}
+.intro-last { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--rose-deep); font-family: var(--serif); letter-spacing: .1em; }
+.intro-last[hidden] { display: none; }

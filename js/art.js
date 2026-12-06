@@ -216,7 +216,7 @@
   }
 
   // ---------- 結果カード画像（1080×1350） ----------
-  async function renderCard(result, nickname) {
+  async function renderCard(result, nickname, qr) {
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
     const W = 1080, H = 1350;
     const cv = document.createElement('canvas');
@@ -271,6 +271,12 @@
     // パレット帯
     const sw = (W - 340) / result.allColors.length;
     result.allColors.forEach((h, i) => { ctx.fillStyle = h; ctx.fillRect(170 + i * sw, 1260, sw - 4, 18); });
+    // 結果をひらくQRコード
+    if (qr && CE.qr) {
+      CE.qr.drawToCanvas(ctx, qr, 800, 1080, 150, { margin: 3 });
+      ctx.textAlign = 'center'; ctx.fillStyle = '#9A8A80'; ctx.font = `400 20px ${sans}`;
+      ctx.fillText('結果をひらく', 875, 1252);
+    }
     return cv.toDataURL('image/png');
   }
 

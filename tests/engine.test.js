@@ -3,7 +3,7 @@
 const path = require('path');
 const assert = require('assert');
 globalThis.window = globalThis;
-for (const f of ['color.js', 'data.js', 'engine.js']) require(path.join(__dirname, '..', 'js', f));
+for (const f of ['color.js', 'data.js', 'engine.js', 'scenes.js', 'qr.js', 'share.js']) require(path.join(__dirname, '..', 'js', f));
 const CE = globalThis.CE;
 const { color: C, engine: E, data: D } = CE;
 
@@ -105,6 +105,47 @@ test('暗く緊張感のある塗りは、明るく穏やかな塗りと異な�
   const a = E.diagnose(sample), b = E.diagnose(dark);
   assert.notStrictEqual(a.emotion.id, b.emotion.id);
   assert.ok(a.layers.now.p > b.layers.now.p);
+});
+
+console.log('\n[share: URL保存とQR]');
+test('URLへの保存→復元で塗り・回答・名前・年月が一致（自由色を含む）', () => {
+  const fills = {};
+  CE.scenes.SCENES.forEach((sc) => { fills[sc.id] = {}; sc.regions.forEach((r, i) => { fills[sc.id][r.id] = CE.share.SWATCHES[(i * 7 + sc.id.length) % 36]; }); });
+  fills.love.theirs = '#ABCDEF';
+  const answers = { q1: 'rainbow', q2: 'letter', q3: 'cat' };
+  const h = CE.share.encode({ fills, answers, hesitation: 0.37, date: new Date(2026, 11, 15), nickname: 'さくら.も' });
+  const d = CE.share.decode('#' + h);
+  assert.deepStrictEqual(d.fills, fills);
+  assert.deepStrictEqual(d.answers, answers);
+  assert.strictEqual(d.hesitation, 0.37);
+  assert.strictEqual(d.nickname, 'さくら.も');
+  assert.strictEqual(d.date.getMonth(), 11);
+});
+test('復元した入力は元の診断と完全に同じ結果になる', () => {
+  const fills = {};
+  CE.scenes.SCENES.forEach((sc) => { fills[sc.id] = {}; sample.scenes[sc.id].forEach((r) => { fills[sc.id][r.id] = r.hex; }); });
+  const date = new Date(2026, 11, 15);
+  const a = E.diagnose({ ...sample, hesitation: 0.42, now: date });
+  const d = CE.share.decode(CE.share.encode({ fills, answers: sample.answers, hesitation: 0.42, date, nickname: '' }));
+  const scenes = {};
+  CE.scenes.SCENES.forEach((sc) => { scenes[sc.id] = sc.regions.map((r) => ({ id: r.id, weight: r.weight, hex: d.fills[sc.id][r.id] })); });
+  const b = E.diagnose({ scenes, answers: d.answers, hesitation: d.hesitation, now: d.date });
+  const pick = (r) => [r.emotion.id, r.archetype.name, r.future.title, r.partner.id, r.partner.compatibility, r.lucky.color.name, r.lucky.item.name, r.future.timeline[0].when, r.traits.map((t) => t.v).join()];
+  assert.deepStrictEqual(pick(b), pick(a));
+});
+test('壊れたURLは null を返す', () => {
+  for (const bad of ['', '#x=1', '#r=2.abc', '#r=1.zzz.000.10.202612', '#r=1.' + '0'.repeat(12) + '.009.10.202612', '#r=1.' + '0'.repeat(12) + '.000.10.202613']) assert.strictEqual(CE.share.decode(bad), null, bad);
+});
+test('QR: 長い日本語ニックネーム付きURLも15型以内に収まり、サイズと機能パターンが正しい', () => {
+  const url = 'https://katsuhiroendo.github.io/ColorEmotion/#r=1.' + '~ABCDEF'.repeat(12) + '.123.99.202612.' + encodeURIComponent('あいうえおかきくけこさし') + '/extra/path/for/custom/domain';
+  const q = CE.qr.encode(url);
+  assert.ok(q.version <= 15 && q.size === q.version * 4 + 17);
+  const m = q.modules, n = q.size;
+  for (const [x0, y0] of [[0, 0], [n - 7, 0], [0, n - 7]]) {
+    assert.ok(m[y0][x0] && m[y0 + 6][x0 + 6] && !m[y0 + 1][x0 + 1] && m[y0 + 3][x0 + 3], 'finder');
+  }
+  for (let i = 8; i < n - 8; i++) assert.strictEqual(m[6][i], i % 2 === 0, 'timing');
+  assert.ok(m[n - 8][8], 'dark module');
 });
 
 // ---- 分布チェック & 基準点キャリブレーション ----
