@@ -1,0 +1,69 @@
+{
+  "voice": "ja-JP-Chirp3-HD-Callirrhoe",
+  "rate": 0.85,
+  "lines": {
+    "p-nickname": {
+      "hash": "112gtac"
+    },
+    "p-gender": {
+      "hash": "1fxzds1"
+    },
+    "p-age": {
+      "hash": "q0ebdf"
+    },
+    "A1": {
+      "hash": "ksvpml"
+    },
+    "A2": {
+      "hash": "r8tujd"
+    },
+    "A3": {
+      "hash": "1rsuuhb"
+    },
+    "A4": {
+      "hash": "1acw3qu"
+    },
+    "A5": {
+      "hash": "l6947a"
+    },
+    "A6": {
+      "hash": "dh3u9m"
+    },
+    "B1": {
+      "hash": "691pax"
+    },
+    "B2": {
+      "hash": "day1j4"
+    },
+    "B3": {
+      "hash": "1o63ffk"
+    },
+    "B4": {
+      "hash": "v0j6uu"
+    },
+    "B5": {
+      "hash": "rjgwck"
+    },
+    "B6": {
+      "hash": "1bzmksq"
+    },
+    "C1": {
+      "hash": "skd9cz"
+    },
+    "C2": {
+      "hash": "1oaf7d5"
+    },
+    "C3": {
+      "hash": "n4021p"
+    },
+    "C4": {
+      "hash": "giyxwa"
+    },
+    "C5": {
+      "hash": "9vr7tf"
+    },
+    "C6": {
+      "hash": "1dhnznn"
+    }
+  }
+}
