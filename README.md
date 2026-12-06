@@ -46,7 +46,7 @@ GOOGLE_TTS_API_KEY=あなたのキー node tools/make-voice.mjs
 ```
 
 `voice/` に21個の音声（はじめの質問3つ＋絵カードの質問18問）と `manifest.json` ができるので、コミットして公開してください。
-標準では日本語の女性の声（Chirp 3 HD → Neural2 → WaveNet の順）を速さ 0.88 で使います（公開中の音声は ja-JP-Chirp3-HD-Callirrhoe・速さ 0.85）。`--list` で使える声を一覧し、`TTS_VOICE=ja-JP-Neural2-B` のように声を指定できます。
+標準では日本語の女性の声（Chirp 3 HD → Neural2 → WaveNet の順）を速さ 0.88 で使います（公開中の音声は ja-JP-Chirp3-HD-Aoede・速さ 0.88）。`--list` で使える声を一覧し、`TTS_VOICE=ja-JP-Neural2-B` のように声を指定できます。
 質問の文言を変えたら同じコマンドを実行すると、変わった文だけ作り直されます（古い音声は使われず、端末の声に切り替わります）。
 
 ## テスト
