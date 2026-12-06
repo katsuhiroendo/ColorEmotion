@@ -176,5 +176,14 @@
     return `<svg viewBox="0 0 64 64" class="icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
   }
 
+  // 塗り絵の問いかけも読み上げの対象に加える（voice/s-<id>.mp3）
+  const D = CE.data;
+  if (D && D.VOICE_LINES && !D.VOICE_LINES.some((l) => l.key.startsWith('s-'))) {
+    SCENES.forEach((sc) => {
+      const text = D.speechText(sc.title, sc.story);
+      D.VOICE_LINES.push({ key: 's-' + sc.id, text, hash: D.textHash(text) });
+    });
+  }
+
   CE.scenes = { SCENES, sceneSVG, icon };
 })(typeof window !== 'undefined' ? window : globalThis);

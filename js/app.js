@@ -102,6 +102,7 @@
     });
     $('#nextBtn').textContent = idx === 3 ? '診断する' : '次へ';
     show('paint');
+    speak(`${sc.title}。${sc.story}`, 's-' + sc.id);
     const first = sc.regions.find((r) => !state.fills[sc.id][r.id]) || sc.regions[0];
     setActive(first.id);
     updatePaintUI();

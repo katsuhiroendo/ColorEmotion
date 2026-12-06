@@ -10,7 +10,7 @@
  *
  * 出力：voice/<key>.mp3 と voice/manifest.json（文のハッシュつき）
  * サイトはこの MP3 を再生します。APIキーはサイトに含まれません。
- * 読み上げる文は js/data.js の VOICE_LINES（はじめの質問3つ＋絵カードの質問18問）。
+ * 読み上げる文は js/data.js の VOICE_LINES（はじめの質問3つ＋絵カードの質問18問）と、js/scenes.js の塗り絵の問いかけ4つ。
  * ========================================================= */
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -22,6 +22,7 @@ const require = createRequire(import.meta.url);
 globalThis.window = globalThis;
 require(path.join(root, 'js/color.js'));
 require(path.join(root, 'js/data.js'));
+require(path.join(root, 'js/scenes.js'));
 const { VOICE_LINES } = globalThis.CE.data;
 
 const KEY = process.env.GOOGLE_TTS_API_KEY;
