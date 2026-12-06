@@ -257,30 +257,83 @@
     { name: '「ありがとう」を一日5回言葉にする', pad: [0.7, 0.0, -0.1] }, { name: '好きな音楽を流して料理をする', pad: [0.62, 0.3, 0.0] },
   ];
 
-  // ---------- 絵カード質問 ----------
-  const QUESTIONS = {
-    q1: { title: 'いまの心に近いお天気は？', lead: '窓の外を思い浮かべて、直感で選んでください。',
-      options: [
-        { id: 'sunny', label: 'やわらかな晴れ', icon: 'sun', pad: [0.25, 0.15, 0.1], trait: { passion: 0.1 }, motif: 'bird' },
-        { id: 'cloudy', label: 'うす曇り', icon: 'cloud', pad: [-0.15, -0.2, -0.1], trait: { sensitivity: 0.1 }, motif: 'book' },
-        { id: 'rain', label: 'やさしい雨', icon: 'rain', pad: [-0.05, -0.3, -0.2], trait: { kindness: 0.1 }, motif: 'tea' },
-        { id: 'rainbow', label: '雨上がりの虹', icon: 'rainbow', pad: [0.3, 0.25, 0.0], trait: { creativity: 0.1 }, motif: 'star' },
-      ] },
-    q2: { title: '休日の部屋で、手に取りたいのは？', lead: 'ひとりで過ごすやさしい午後。',
-      options: [
-        { id: 'book', label: '読みかけの本', icon: 'book', pad: [0.0, -0.2, 0.2], trait: { intellect: 0.15 }, motif: 'book' },
-        { id: 'tea', label: 'ティーカップ', icon: 'tea', pad: [0.15, -0.3, 0.0], trait: { kindness: 0.15 }, motif: 'tea' },
-        { id: 'letter', label: '誰かへの手紙', icon: 'letter', pad: [0.1, 0.05, -0.15], trait: { sensitivity: 0.15 }, motif: 'letter' },
-        { id: 'sketch', label: 'スケッチブック', icon: 'sketch', pad: [0.05, 0.2, 0.0], trait: { creativity: 0.15 }, motif: 'sketch' },
-      ] },
-    q3: { title: '扉の向こうで、最初に出会いたいのは？', lead: '未来のあなたを迎えてくれるもの。',
-      options: [
-        { id: 'bird', label: '白い鳥', icon: 'bird', pad: [0.15, 0.25, -0.1], trait: { passion: 0.1 }, motif: 'bird' },
-        { id: 'cat', label: '気ままな黒猫', icon: 'cat', pad: [0.0, 0.0, 0.3], trait: { intellect: 0.1 }, motif: 'cat' },
-        { id: 'star', label: '流れ星', icon: 'star', pad: [0.15, 0.2, 0.1], trait: { creativity: 0.1 }, motif: 'star' },
-        { id: 'flower', label: '花束', icon: 'bouquet', pad: [0.3, -0.1, -0.15], trait: { kindness: 0.1 }, motif: 'flower' },
-      ] },
+  // ---------- 絵カード質問（適応型：段ごとに3問のプールから1問を選ぶ） ----------
+  // slot q1 = 心の空のあと（いまの感情を見分ける）/ q2 = 心の部屋のあと（本質）/ q3 = 未来への扉のあと（未来）
+  // pad … その選択肢が感情ベクトルに与える向き。選択アルゴリズムでは「その心の状態の人がどれを選びやすいか」の尤度にも使う。
+  const o = (id, label, icon, pad, trait, motif) => ({ id, label, icon, pad, trait, motif });
+  const POOLS = {
+    q1: [
+      { id: 'A1', title: 'いまの心に近いお天気は？', lead: '窓の外を思い浮かべて、直感で選んでください。',
+        options: [
+          o('sunny', 'やわらかな晴れ', 'sun', [0.25, 0.15, 0.1], { passion: 0.1 }, 'bird'),
+          o('cloudy', 'うす曇り', 'cloud', [-0.15, -0.2, -0.1], { sensitivity: 0.1 }, 'book'),
+          o('rain', 'やさしい雨', 'rain', [-0.05, -0.3, -0.2], { kindness: 0.1 }, 'tea'),
+          o('rainbow', '雨上がりの虹', 'rainbow', [0.3, 0.25, 0.0], { creativity: 0.1 }, 'star'),
+        ] },
+      { id: 'A2', title: 'いま、いちばん欲しいものは？', lead: 'ひとつだけ叶うとしたら。',
+        options: [
+          o('rest', 'ぐっすり眠れる夜', 'moon', [0.0, -0.35, -0.15], { sensitivity: 0.1 }, 'care'),
+          o('thrill', 'ときめく予定', 'star', [0.25, 0.3, 0.0], { passion: 0.1 }, 'star'),
+          o('alone', 'ひとりの静かな時間', 'candle', [-0.1, -0.25, 0.2], { intellect: 0.1 }, 'book'),
+          o('talk', '誰かとのおしゃべり', 'chat', [0.3, 0.15, -0.1], { kindness: 0.1 }, 'tea'),
+        ] },
+      { id: 'A3', title: '耳をすますと、聞こえてくるのは？', lead: 'いまの心に流れている音を選んでください。',
+        options: [
+          o('wave', '寄せては返す波の音', 'wave', [0.15, -0.35, -0.1], { kindness: 0.1 }, 'bird'),
+          o('birdsong', '朝の鳥のさえずり', 'bird', [0.3, 0.2, -0.05], { passion: 0.1 }, 'bird'),
+          o('clock', '時計の秒針', 'clock', [-0.2, 0.15, 0.25], { intellect: 0.1 }, 'cat'),
+          o('song', '好きな歌', 'music', [0.2, 0.3, 0.05], { creativity: 0.1 }, 'sketch'),
+        ] },
+    ],
+    q2: [
+      { id: 'B1', title: '休日の部屋で、手に取りたいのは？', lead: 'ひとりで過ごすやさしい午後。',
+        options: [
+          o('book', '読みかけの本', 'book', [0.0, -0.2, 0.2], { intellect: 0.15 }, 'book'),
+          o('tea', 'ティーカップ', 'tea', [0.15, -0.3, 0.0], { kindness: 0.15 }, 'tea'),
+          o('letter', '誰かへの手紙', 'letter', [0.1, 0.05, -0.15], { sensitivity: 0.15 }, 'letter'),
+          o('sketch', 'スケッチブック', 'sketch', [0.05, 0.2, 0.0], { creativity: 0.15 }, 'sketch'),
+        ] },
+      { id: 'B2', title: '友だちから、よく頼まれることは？', lead: 'まわりの人が知っている、あなたの姿。',
+        options: [
+          o('listen', '悩みの相談', 'heart', [0.2, -0.25, -0.2], { kindness: 0.15 }, 'letter'),
+          o('plan', '段取りや計画', 'map', [0.0, 0.0, 0.35], { intellect: 0.15 }, 'cat'),
+          o('mood', '場を盛り上げる役', 'music', [0.3, 0.35, 0.05], { passion: 0.15 }, 'bird'),
+          o('pick', '素敵なお店やもの選び', 'bouquet', [0.15, 0.05, -0.1], { creativity: 0.15 }, 'flower'),
+        ] },
+      { id: 'B3', title: '旅に必ず持っていくものは？', lead: '小さな鞄に、ひとつだけ。',
+        options: [
+          o('map', '地図', 'map', [0.05, 0.15, 0.3], { intellect: 0.15 }, 'bird'),
+          o('camera', 'カメラ', 'camera', [0.15, 0.3, 0.0], { creativity: 0.15 }, 'sketch'),
+          o('diary', '日記帳', 'letter', [-0.05, -0.25, 0.0], { sensitivity: 0.15 }, 'letter'),
+          o('charm', 'お守り', 'charm', [0.1, -0.2, -0.25], { kindness: 0.15 }, 'star'),
+        ] },
+    ],
+    q3: [
+      { id: 'C1', title: '扉の向こうで、最初に出会いたいのは？', lead: '未来のあなたを迎えてくれるもの。',
+        options: [
+          o('bird', '白い鳥', 'bird', [0.3, 0.25, 0.0], { passion: 0.1 }, 'bird'),
+          o('cat', '気ままな黒猫', 'cat', [-0.2, -0.25, 0.1], { intellect: 0.1 }, 'cat'),
+          o('star', '流れ星', 'star', [-0.2, 0.25, 0.05], { creativity: 0.1 }, 'star'),
+          o('flower', '花束', 'bouquet', [0.3, -0.25, 0.0], { kindness: 0.1 }, 'flower'),
+        ] },
+      { id: 'C2', title: '未来の自分に贈りたいものは？', lead: '少し先のあなたへのプレゼント。',
+        options: [
+          o('key', '新しい扉の鍵', 'key', [0.1, 0.3, 0.3], { passion: 0.1 }, 'cat'),
+          o('note', '励ましの手紙', 'letter', [0.15, -0.3, -0.25], { kindness: 0.1 }, 'letter'),
+          o('seed', '花の種', 'sprout', [0.1, -0.3, 0.25], { creativity: 0.1 }, 'flower'),
+          o('ring', '約束の指輪', 'ring', [0.15, 0.3, -0.25], { sensitivity: 0.1 }, 'elegance'),
+        ] },
+      { id: 'C3', title: '扉を開けると、どんな道が続いている？', lead: '思い浮かんだ景色を選んでください。',
+        options: [
+          o('sea', '海へ続く道', 'wave', [-0.15, -0.1, -0.3], { kindness: 0.1 }, 'bird'),
+          o('hill', '丘を登る小道', 'mountain', [-0.2, 0.1, 0.3], { intellect: 0.1 }, 'cat'),
+          o('city', '光あふれる街', 'city', [0.25, 0.2, 0.3], { passion: 0.1 }, 'star'),
+          o('field', '一面の花畑', 'bouquet', [0.3, 0.0, -0.3], { creativity: 0.1 }, 'flower'),
+        ] },
+    ],
   };
+  // 旧形式の参照用（各段の最初の問い）
+  const QUESTIONS = { q1: POOLS.q1[0], q2: POOLS.q2[0], q3: POOLS.q3[0] };
 
   // ---------- プロフィール（性別・年代） ----------
   const GENDERS = [{ id: 'f', label: '女性' }, { id: 'm', label: '男性' }, { id: 'n', label: '答えない' }];
@@ -302,6 +355,6 @@
     younger: { 1: '同い年か少し年下の、無邪気な人', 2: '同世代か少し年下の、素直な人', 3: '同世代か少し年下の、明るい人', 4: '年下でも心が通い合う人', 5: '年齢を感じさせない、若々しい心の人', 6: '若々しい心を持った人', 0: '年齢にとらわれない、若々しい心の人' },
   };
 
-  CE.data = { PALETTE, NEUTRALS, ANCHORS, FAMILY_LABEL, WA_COLORS, EMOTIONS, ARCHETYPES, FUTURES, PARTNERS, ITEMS, SPOTS, ACTIONS, QUESTIONS, GENDERS, GENDER_HUE, AGES, PARTNER_AGE };
+  CE.data = { PALETTE, NEUTRALS, ANCHORS, FAMILY_LABEL, WA_COLORS, EMOTIONS, ARCHETYPES, FUTURES, PARTNERS, ITEMS, SPOTS, ACTIONS, QUESTIONS, POOLS, GENDERS, GENDER_HUE, AGES, PARTNER_AGE };
   if (typeof module !== 'undefined' && module.exports) module.exports = CE;
 })(typeof window !== 'undefined' ? window : globalThis);

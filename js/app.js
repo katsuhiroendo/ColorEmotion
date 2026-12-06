@@ -201,13 +201,20 @@
   }
 
   // ---------- 絵カード質問 ----------
+  // 塗った絵から「まだ見分けられていない2つの候補」を読み取り、それを最もよく分ける問いを出す
+  const ADAPT_LEAD = {
+    q1: (a, b) => `いまの心は「${a}」と「${b}」のあいだで揺れているようです。`,
+    q2: (a, b) => `部屋の色から「${a}」と「${b}」、ふたつの素顔が見えています。`,
+    q3: (a, b) => `扉の色が示す未来は「${a}」か、「${b}」か…。`,
+  };
   function renderQuestion(qid) {
-    const q = D.QUESTIONS[qid];
+    const sel = E.chooseQuestion(qid, { scenes: scenesInput(), answers: state.answers });
+    const q = sel.question;
     $('#qTitle').textContent = q.title;
-    $('#qLead').textContent = q.lead;
+    $('#qLead').innerHTML = ADAPT_LEAD[qid](sel.top[0].label, sel.top[1].label) + '<br>' + q.lead;
     const tints = Object.values(state.fills).flatMap((f) => Object.values(f));
     $('#qCards').innerHTML = q.options.map((o, i) => `
-      <button class="card-opt ${state.answers[qid] === o.id ? 'chosen' : ''}" data-id="${o.id}">
+      <button class="card-opt ${state.answers[qid] === q.id + '.' + o.id ? 'chosen' : ''}" data-id="${q.id}.${o.id}">
         <span class="icon-wrap" style="--ic:${C.mix(tints[i % tints.length] || '#F1E6DD', '#FFFFFF', 0.45)}">${SC.icon(o.icon)}</span>
         <span>${o.label}</span>
       </button>`).join('');
@@ -256,7 +263,7 @@
   function scenesInput() {
     const scenes = {};
     SC.SCENES.forEach((sc) => {
-      scenes[sc.id] = sc.regions.map((r) => ({ id: r.id, weight: r.weight, hex: state.fills[sc.id][r.id] }));
+      scenes[sc.id] = sc.regions.map((r) => ({ id: r.id, weight: r.weight, hex: (state.fills[sc.id] || {})[r.id] || '#FFFFFF' }));
     });
     return scenes;
   }
@@ -438,12 +445,17 @@
           <div class="metric"><small>迷いの深さ</small><b>${Math.round(r.hesitation * 100)}</b><p>塗る前の時間と塗り直し</p></div>
           <div class="metric"><small>色のやさしさ</small><b>${acc.score}</b><p>${acc.score >= 60 ? 'どんな色覚の人にも伝わりやすい配色' : (acc.label ? acc.label + 'の人には見分けにくい組み合わせも' : 'やわらかく溶け合う配色')}</p></div>
         </div>
+        <div class="qpath">
+          <small>あなたに届いた問い</small>
+          <ol>${r.path.map((p) => `<li><span class="qp-why">「${p.top[0]}」と「${p.top[1]}」を見分けるために</span><b>${p.question}</b><span class="qp-ans">→ ${p.answer}</span></li>`).join('')}</ol>
+        </div>
         <details class="algo">
           <summary>診断のしくみ（クロマ・レゾナンス法）</summary>
           <ol>
             <li>塗った各色を CIE Lab に変換し、12の基準色との ΔE2000 距離で重み付けした実測値と、Valdez &amp; Mehrabian (1994) の明度・彩度回帰式を合成して「快・覚醒・支配（PAD）」の感情ベクトルを求めます。</li>
             <li>絵ごとに、パーツの面積比率（地・図・アクセント）で加重した調和度・緊張度・WCAGコントラストを計算し、配色効果として感情ベクトルに加えます。</li>
             <li>塗る前の迷い時間と塗り直し回数から「迷い指数」を算出します。</li>
+            <li>問いは塗った絵ごとに3問の候補から選ばれます。いまの塗りから「まだ見分けられていない候補」を確率で推定し、答えによってそれを最もよく分けられる問い（期待情報利得が最大の問い）を出します。</li>
             <li>「空＝いま」「部屋＝本質」「扉＝未来」「傘＝恋」の4層を、2万通りのランダム塗りから求めた母集団分布で白色化し、感情・性格の8タイプ・未来のテーマに写像します。</li>
             <li>未来は「扉 − 空」の感情モメンタム、理想の相手は相補モデルと「隣の傘」の色を合成、ラッキーカラーは心の不足を補う点に最も近い和色を選びます。</li>
           </ol>

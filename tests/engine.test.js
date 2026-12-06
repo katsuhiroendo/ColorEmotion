@@ -24,8 +24,12 @@ function randomInput(rand) {
   const pick = (a) => a[Math.floor(rand() * a.length)];
   const scenes = {};
   for (const [k, regs] of Object.entries(SCENE_DEF)) scenes[k] = regs.map(([id, weight]) => ({ id, weight, hex: pick(SWATCHES) }));
+  // 実際のアプリと同じく、塗り終えた絵から問いを選んでから答える
   const answers = {};
-  for (const q of ['q1', 'q2', 'q3']) answers[q] = pick(D.QUESTIONS[q].options).id;
+  for (const q of ['q1', 'q2', 'q3']) {
+    const question = E.chooseQuestion(q, { scenes, answers }).question;
+    answers[q] = question.id + '.' + pick(question.options).id;
+  }
   const behavior = { sky: [{ time: 1 + rand() * 8, repaints: Math.floor(rand() * 3) }] };
   return { scenes, answers, behavior, now: new Date(2026, 11, 6) };
 }
@@ -112,7 +116,7 @@ test('URLへの保存→復元で塗り・回答・名前・年月が一致（�
   const fills = {};
   CE.scenes.SCENES.forEach((sc) => { fills[sc.id] = {}; sc.regions.forEach((r, i) => { fills[sc.id][r.id] = CE.share.SWATCHES[(i * 7 + sc.id.length) % 36]; }); });
   fills.love.theirs = '#ABCDEF';
-  const answers = { q1: 'rainbow', q2: 'letter', q3: 'cat' };
+  const answers = { q1: 'A2.thrill', q2: 'B3.charm', q3: 'C2.seed' };
   const h = CE.share.encode({ fills, answers, hesitation: 0.37, date: new Date(2026, 11, 15), nickname: 'さくら.も' });
   const d = CE.share.decode('#' + h);
   assert.deepStrictEqual(d.fills, fills);
@@ -141,6 +145,42 @@ test('性別・年代がURLに保存され、旧形式(v1)のURLも読める', (
   assert.strictEqual(d.gender, 'm'); assert.strictEqual(d.age, 4); assert.strictEqual(d.nickname, 'ゆう');
   const v1 = CE.share.decode('#r=1.' + '3'.repeat(12) + '.000.20.202612');
   assert.strictEqual(v1.gender, 'n'); assert.strictEqual(v1.age, 0);
+  const v2 = CE.share.decode('#r=2.' + '3'.repeat(12) + '.123.20.202612.f3');
+  assert.deepStrictEqual(v2.answers, { q1: 'A1.cloudy', q2: 'B1.letter', q3: 'C1.flower' });
+});
+
+console.log('\n[適応型の問い]');
+test('旧形式の回答ID（プール先頭の問い）もそのまま解釈できる', () => {
+  assert.strictEqual(E.resolveAnswer('q1', 'sunny').option.id, 'sunny');
+  assert.strictEqual(E.resolveAnswer('q2', 'B2.plan').question.id, 'B2');
+  const a = E.diagnose(sample), b = E.diagnose({ ...sample, answers: { q1: 'A1.sunny', q2: 'B1.tea', q3: 'C1.flower' } });
+  assert.strictEqual(a.emotion.id, b.emotion.id); assert.strictEqual(a.partner.id, b.partner.id);
+});
+test('塗り方によって次の問いが変わり、どの問いも出番がある', () => {
+  const rand = E.mulberry32(5), count = {};
+  for (let i = 0; i < 1500; i++) {
+    const inp = randomInput(rand);
+    Object.values(inp.answers).forEach((v) => { const k = v.split('.')[0]; count[k] = (count[k] || 0) + 1; });
+  }
+  console.log('    → ' + Object.keys(count).sort().map((k) => `${k}:${(count[k] / 15).toFixed(0)}%`).join(' '));
+  for (const pool of Object.values(D.POOLS)) for (const q of pool) assert.ok((count[q.id] || 0) / 1500 > 0.1, q.id + ' が出にくい');
+});
+test('選ばれる問いは決定論的で、情報利得が最大のもの', () => {
+  const s1 = E.chooseQuestion('q1', { scenes: sample.scenes, answers: {} });
+  const s2 = E.chooseQuestion('q1', { scenes: sample.scenes, answers: {} });
+  assert.strictEqual(s1.question.id, s2.question.id);
+  assert.ok(s1.ranking[0].ig >= s1.ranking[1].ig && s1.ranking[1].ig >= s1.ranking[2].ig);
+  assert.strictEqual(s1.top.length, 2);
+  const r = E.diagnose(sample);
+  assert.strictEqual(r.path.length, 3);
+});
+test('v3のURLに出された問いが保存される', () => {
+  const fills = {};
+  CE.scenes.SCENES.forEach((sc) => { fills[sc.id] = {}; sc.regions.forEach((r) => { fills[sc.id][r.id] = CE.share.SWATCHES[5]; }); });
+  const answers = { q1: 'A3.clock', q2: 'B2.mood', q3: 'C3.sea' };
+  const h = CE.share.encode({ fills, answers, hesitation: 0.1, date: new Date(2026, 11, 15), nickname: '', gender: 'f', age: 3 });
+  assert.ok(h.startsWith('r=3.'));
+  assert.deepStrictEqual(CE.share.decode(h).answers, answers);
 });
 test('性別：男性には女性向けアイテムが出ず、相手は女性の呼び名になる', () => {
   const rand = E.mulberry32(11);

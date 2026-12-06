@@ -357,6 +357,12 @@ main { position: relative; z-index: 1; }
 .metric small { font-size: 11px; color: var(--muted); display: block; }
 .metric b { font-family: var(--serif); font-size: 24px; }
 .metric p { margin: 2px 0 0; font-size: 11px; color: var(--ink-soft); line-height: 1.6; }
+.qpath { margin-top: 18px; padding: 14px 16px; border-radius: 14px; background: rgba(255,255,255,.55); }
+.qpath small { font-size: 11px; letter-spacing: .12em; color: var(--ink-soft); }
+.qpath ol { margin: 8px 0 0; padding-left: 1.3em; display: grid; gap: 8px; font-size: 13px; }
+.qpath li b { display: block; font-family: var(--serif); font-weight: 500; color: var(--ink); }
+.qpath .qp-why { display: block; font-size: 11px; color: var(--ink-soft); }
+.qpath .qp-ans { color: var(--rose, #C98B8B); }
 .algo { margin-top: 18px; font-size: 13px; color: var(--ink-soft); }
 .algo summary { cursor: pointer; font-family: var(--serif); color: var(--ink); }
 .algo ol { padding-left: 1.4em; }

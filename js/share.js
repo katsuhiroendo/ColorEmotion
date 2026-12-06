@@ -1,7 +1,8 @@
 /* =========================================================
  * いろこころ  share.js ― 診断結果を URL に保存・復元する
- *  形式:  #r=2.<12色>.<回答3桁>.<迷い2桁>.<年月>.<性別f/m/n><年代0-6>[.<ニックネーム(UTF-8のbase64url)>]
- *         （旧形式 #r=1.… は性別・年代「答えない」として読み込む）
+ *  形式:  #r=3.<12色>.<問い×回答 6桁>.<迷い2桁>.<年月>.<性別f/m/n><年代0-6>[.<ニックネーム(UTF-8のbase64url)>]
+ *         問い×回答 … 各スロットについて「出された問いの番号(0-2)」「選んだ答えの番号(0-3)」
+ *         （旧形式 #r=2.… は回答3桁＝各プール先頭の問い、#r=1.… はさらに性別・年代「答えない」）
  *   12色 … パレット36色は 0-9a-z の1文字、自由色は "~RRGGBB"
  *  結果はURLのハッシュ（#以降）だけに入るので、サーバーには送られません。
  * ========================================================= */
@@ -37,12 +38,15 @@
       const idx = SWATCHES.indexOf(hex);
       cols += idx >= 0 ? DIGITS[idx] : '~' + hex.slice(1);
     }));
-    const ans = QIDS.map((q) => D.QUESTIONS[q].options.findIndex((o) => o.id === answers[q])).join('');
+    const ans = QIDS.map((q) => {
+      const { question, option } = CE.engine.resolveAnswer(q, answers[q]);
+      return `${D.POOLS[q].indexOf(question)}${question.options.indexOf(option)}`;
+    }).join('');
     const hes = String(Math.round(Math.min(0.99, Math.max(0, hesitation)) * 100)).padStart(2, '0');
     const ym = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}`;
     const g = ['f', 'm'].includes(gender) ? gender : 'n';
     const a = Number.isInteger(+age) && +age >= 0 && +age <= 6 ? +age : 0;
-    const parts = ['2', cols, ans, hes, ym, g + a];
+    const parts = ['3', cols, ans, hes, ym, g + a];
     if (nickname) parts.push(b64urlEncode(nickname));
     return 'r=' + parts.join('.');
   }
@@ -54,10 +58,10 @@
       if (!s.startsWith('r=')) return null;
       const parts = s.slice(2).split('.');
       const ver = parts[0];
-      if (!['1', '2'].includes(ver)) return null;
+      if (!['1', '2', '3'].includes(ver)) return null;
       const [, cols, ans, hes, ym] = parts;
       let gender = 'n', age = 0, rest = parts.slice(5);
-      if (ver === '2') {
+      if (ver !== '1') {
         const prof = rest.shift();
         if (!/^[fmn][0-6]$/.test(prof || '')) return null;
         gender = prof[0]; age = +prof[1];
@@ -80,9 +84,18 @@
       const fills = {};
       let k = 0;
       SCENES.forEach((sc) => { fills[sc.id] = {}; sc.regions.forEach((r) => { fills[sc.id][r.id] = hexes[k++]; }); });
-      if (!/^[0-3]{3}$/.test(ans)) return null;
       const answers = {};
-      QIDS.forEach((q, i) => { answers[q] = D.QUESTIONS[q].options[+ans[i]].id; });
+      if (ver === '3') {
+        if (!/^([0-2][0-3]){3}$/.test(ans)) return null;
+        QIDS.forEach((q, i) => {
+          const question = D.POOLS[q][+ans[2 * i]];
+          if (!question) throw new Error('bad');
+          answers[q] = question.id + '.' + question.options[+ans[2 * i + 1]].id;
+        });
+      } else {
+        if (!/^[0-3]{3}$/.test(ans)) return null;
+        QIDS.forEach((q, i) => { answers[q] = D.POOLS[q][0].id + '.' + D.POOLS[q][0].options[+ans[i]].id; });
+      }
       if (!/^\d{2}$/.test(hes) || !/^\d{6}$/.test(ym)) return null;
       const y = +ym.slice(0, 4), m = +ym.slice(4);
       if (m < 1 || m > 12) return null;

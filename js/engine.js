@@ -124,9 +124,9 @@
   // 各層の中央値と標準偏差。個人の値を「母集団の中でどこにいるか」に変換して感情空間へ写像する。
   // ZCA白色化：m = 平均, W = Σ^(-1/2)。相関した P/A/D を独立な軸に直し、8タイプが偏りなく出るようにする。
   const CAL = {
-    now: { m: [0.4814, -0.1894, -0.0111], W: [5.9033, -0.8937, 1.9317, -0.8937, 4.6126, -2.1027, 1.9317, -2.1027, 5.2345] }, 
-    core: { m: [0.5125, -0.2165, 0.0516], W: [15.9591, 0.9242, 5.0069, 0.9242, 6.4656, -0.977, 5.0069, -0.977, 8.5436] }, 
-    future: { m: [0.564, -0.1264, 0.0708], W: [9.0403, 0.0172, 3.2513, 0.0172, 4.6603, -1.4356, 3.2513, -1.4356, 5.5273] }, 
+    now: { m: [0.4884,  -0.1704,  0.0133], W: [6.487,  -0.7739,  2.3169,  -0.7739,  4.2288,  -1.7712,  2.3169,  -1.7712,  5.1528] }, 
+    core: { m: [0.53,  -0.1839,  0.055], W: [14.173,  -1.4603,  4.5846,  -1.4603,  6.7425,  -2.5276,  4.5846,  -2.5276,  8.3643] }, 
+    future: { m: [0.5163,  -0.1681,  0.0582], W: [5.9152,  -0.0142,  1.5795,  -0.0142,  4.2956,  -1.3085,  1.5795,  -1.3085,  4.4612] }, 
     color: { m: [0.3818, -0.1166, 0.0567], W: [8.1205, -0.6107, 3.2695, -0.6107, 3.2968, -1.5314, 3.2695, -1.5314, 4.9318] }, 
   };
   const CENTER = v3(0.25, 0.0, 0.12);
@@ -139,6 +139,86 @@
   }
   const BASELINE = CENTER;
   const IDEAL = v3(0.55, 0.05, 0.2);
+
+  // ---------- 適応型の問い選択（期待情報利得） ----------
+  // 塗り終えた絵から「まだ見分けられていない候補」を確率分布として推定し、
+  // 3問のプールのうち、答えによってその候補を最もよく分けられる問いを選ぶ。
+  //   事前分布  P(h)   ∝ exp(−|x − h|² / τ)              x = いまの推定値, h = 候補の座標
+  //   尤度      P(o|h) ∝ exp(κ · (h − c)・ô)            ô = 選択肢の向き（正規化した pad）
+  //   情報利得  IG(q)  = H(P) − Σ_o P(o) · H(P(h | o))
+  const SEL_FIXED_HES = 0.3; // 選択時は迷い指数を固定し、塗りと回答だけで再現できるようにする
+  const KAPPA = 4;
+  const M_BIAS = v3(-0.18, 0.048, -0.14);
+
+  function resolveAnswer(slot, value) {
+    const pool = D.POOLS[slot];
+    let q = pool[0], oid = value;
+    if (typeof value === 'string' && value.includes('.')) {
+      const [qid, opt] = value.split('.');
+      q = pool.find((x) => x.id === qid) || pool[0];
+      oid = opt;
+    }
+    const opt = q.options.find((x) => x.id === oid) || q.options[0];
+    return { question: q, option: opt };
+  }
+
+  function hypotheses(slot, partial) {
+    const S = (k) => evaluateScene(partial.scenes[k]).pad;
+    if (slot === 'q1') {
+      const hes = SEL_FIXED_HES;
+      const x = calibrate(clampV(add(S('sky'), v3(-0.1 * hes, 0.15 * (hes - 0.4), -0.15 * (hes - 0.3)))), 'now');
+      return { x, tau: 0.12, center: CENTER,
+        list: D.EMOTIONS.map((e) => ({ id: e.id, label: e.name, h: fromArr(e.pad) })) };
+    }
+    if (slot === 'q2') {
+      // 部屋までの部分的な本質ベクトル（空0.2・部屋0.45 を正規化）
+      const x0 = clampV(add(scale(S('sky'), 0.2 / 0.65), S('room'), 0.45 / 0.65));
+      const x = sub(calibrate(x0, 'core'), CENTER);
+      const list = Object.entries(D.ARCHETYPES).map(([k, a]) => ({
+        id: k, label: a.name, h: v3((k[0] === '+' ? 1 : -1) * 0.45, (k[1] === '+' ? 1 : -1) * 0.45, (k[2] === '+' ? 1 : -1) * 0.45) }));
+      return { x, tau: 0.3, center: v3(0, 0, 0), list };
+    }
+    // q3: 未来の扉 − いまの空 = 感情モメンタム
+    const hes = SEL_FIXED_HES;
+    const a1 = resolveAnswer('q1', partial.answers.q1).option;
+    const now = calibrate(clampV(add(add(S('sky'), fromArr(a1.pad), 0.6), v3(-0.1 * hes, 0.15 * (hes - 0.4), -0.15 * (hes - 0.3)))), 'now');
+    // 第3問の回答がまだ無いぶんの偏りを、母集団平均（ランダム塗り4000回で推定）で補正
+    const x = sub(sub(calibrate(S('door'), 'future'), now), M_BIAS);
+    const list = Object.entries(D.FUTURES).map(([k, f]) => {
+      const s = k[1] === '+' ? 0.7 : -0.7;
+      return { id: k, label: f.title, h: k[0] === 'P' ? v3(s, 0, 0) : k[0] === 'A' ? v3(0, s, 0) : v3(0, 0, s) };
+    });
+    return { x, tau: 0.1, center: v3(0, 0, 0), list };
+  }
+
+  const entropy = (ps) => -ps.reduce((s, p) => s + (p > 1e-12 ? p * Math.log2(p) : 0), 0);
+  const normalize = (ws) => { const t = ws.reduce((s, w) => s + w, 0) || 1; return ws.map((w) => w / t); };
+
+  /** partial = { scenes:{…塗り終えた絵}, answers:{…それまでの回答} } → 次に出す問い */
+  function chooseQuestion(slot, partial) {
+    const H = hypotheses(slot, partial);
+    const prior = normalize(H.list.map((c) => Math.exp(-Math.pow(dist(H.x, c.h), 2) / H.tau)));
+    const h0 = entropy(prior);
+    const ranking = D.POOLS[slot].map((q) => {
+      // 選択肢の向き：問いごとの平均を引いて正規化（その問いが「どの軸を分けるか」だけを見る）
+      const mean = scale(q.options.reduce((s, op) => add(s, fromArr(op.pad)), v3(0, 0, 0)), 1 / q.options.length);
+      const dirs = q.options.map((op) => { const p = sub(fromArr(op.pad), mean), n = Math.hypot(p.p, p.a, p.d) || 1; return scale(p, 1 / n); });
+      // P(o|h)
+      const lik = H.list.map((c) => {
+        const d = sub(c.h, H.center);
+        return normalize(dirs.map((u) => Math.exp(KAPPA * (d.p * u.p + d.a * u.a + d.d * u.d))));
+      });
+      let expH = 0;
+      q.options.forEach((_, oi) => {
+        const joint = prior.map((p, hi) => p * lik[hi][oi]);
+        const po = joint.reduce((s, x) => s + x, 0);
+        if (po > 0) expH += po * entropy(joint.map((x) => x / po));
+      });
+      return { id: q.id, question: q, ig: h0 - expH };
+    }).sort((a, b) => b.ig - a.ig || a.id.localeCompare(b.id));
+    const top = prior.map((p, i) => ({ ...H.list[i], p })).sort((a, b) => b.p - a.p).slice(0, 2);
+    return { question: ranking[0].question, ranking, top, entropy: h0 };
+  }
 
   // ---------- メイン診断 ----------
   /**
@@ -155,10 +235,16 @@
     const S = {};
     for (const k of ['sky', 'room', 'door', 'love']) S[k] = evaluateScene(input.scenes[k]);
 
-    const ans = {};
+    const ans = {}, asked = {};
     for (const q of ['q1', 'q2', 'q3']) {
-      ans[q] = D.QUESTIONS[q].options.find((o) => o.id === input.answers[q]) || D.QUESTIONS[q].options[0];
+      const r = resolveAnswer(q, input.answers[q]);
+      ans[q] = r.option; asked[q] = r.question;
     }
+    // 問いの道すじ（どの候補を見分けるために、どの問いが選ばれたか）
+    const path = ['q1', 'q2', 'q3'].map((slot) => {
+      const sel = chooseQuestion(slot, { scenes: input.scenes, answers: input.answers });
+      return { slot, question: asked[slot].title, answer: ans[slot].label, top: sel.top.map((t) => t.label), adaptive: sel.question.id === asked[slot].id };
+    });
     // 保存URLから復元するときは、記録済みの迷い指数をそのまま使う
     const hes = typeof input.hesitation === 'number' ? input.hesitation : hesitationIndex(input.behavior);
     const allHex = ['sky', 'room', 'door', 'love'].flatMap((k) => input.scenes[k].map((r) => r.hex)).join('');
@@ -357,6 +443,7 @@
       archetype, archetypeKey: key, traits, topTrait,
       notes: { harmony: harmonyNote, tension: tensionNote, hesitation: hesNote, gender: genderNote, age: ageNote },
       profile: { gender, age: ageInfo.id, ageLabel: ageInfo.label, typicality, vividness, partnerLabel: gender === 'n' ? '相手' : '異性' },
+      path,
       future: { ...future, key: futureKey, timeline, momentum, stage: ageInfo.stage },
       partner: { ...partner, target: partnerTarget, conds: partnerConds, compatibility, myUmb: myUmb.hex, theirUmb: theirUmb.hex },
       lucky: { color: luckyColor, sub: subLucky, item, spot, action, number: luckyNumber, day: luckyDay + '曜日', palette: luckyPalette },
@@ -371,6 +458,6 @@
     };
   }
 
-  CE.engine = { colorToPAD, regressionPAD, evaluateScene, hesitationIndex, diagnose, familyOf, hashString, mulberry32, BASELINE };
+  CE.engine = { colorToPAD, regressionPAD, evaluateScene, hesitationIndex, diagnose, chooseQuestion, resolveAnswer, familyOf, hashString, mulberry32, BASELINE };
   if (typeof module !== 'undefined' && module.exports) module.exports = CE;
 })(typeof window !== 'undefined' ? window : globalThis);
