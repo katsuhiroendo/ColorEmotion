@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500;600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=20261206b">
+  <link rel="stylesheet" href="css/style.css?v=20261206c">
 </head>
 <body>
   <!-- 共有SVGフィルタ（水彩のにじみ・紙の質感） -->
@@ -61,7 +61,18 @@
         </p>
         <button class="btn btn-primary" id="startBtn">アトリエに入る</button>
         <p class="intro-note">所要時間 約3分 ／ ピアノのBGMと、塗るたびにやさしい音が流れます</p>
-        <a class="intro-last" id="lastResult" href="#" hidden>前回の診断結果をひらく</a>
+        <a class="intro-last" id="historyLink" href="#" hidden>これまでの診断結果</a>
+      </div>
+    </section>
+
+    <!-- これまでの診断結果 -->
+    <section class="screen" id="screen-history">
+      <div class="question history">
+        <p class="scene-layer">この端末に保存された結果</p>
+        <h2 class="scene-title">これまでの診断結果</h2>
+        <p class="story">ひらきたい結果を選んでください。<br>結果はこの端末の中だけに保存されます。</p>
+        <ul class="h-list" id="historyList"></ul>
+        <button class="btn btn-ghost" id="historyBack" type="button">トップへもどる</button>
       </div>
     </section>
 
@@ -151,13 +162,13 @@
     </div>
   </div>
 
-  <script src="js/color.js?v=20261206b"></script>
-  <script src="js/data.js?v=20261206b"></script>
-  <script src="js/engine.js?v=20261206b"></script>
-  <script src="js/scenes.js?v=20261206b"></script>
-  <script src="js/qr.js?v=20261206b"></script>
-  <script src="js/share.js?v=20261206b"></script>
-  <script src="js/art.js?v=20261206b"></script>
-  <script src="js/app.js?v=20261206b"></script>
+  <script src="js/color.js?v=20261206c"></script>
+  <script src="js/data.js?v=20261206c"></script>
+  <script src="js/engine.js?v=20261206c"></script>
+  <script src="js/scenes.js?v=20261206c"></script>
+  <script src="js/qr.js?v=20261206c"></script>
+  <script src="js/share.js?v=20261206c"></script>
+  <script src="js/art.js?v=20261206c"></script>
+  <script src="js/app.js?v=20261206c"></script>
 </body>
 </html>

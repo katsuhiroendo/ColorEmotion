@@ -17,7 +17,7 @@
   const state = {
     step: -1, nickname: '', fills: {}, answers: {}, behavior: {}, qviews: {},
     active: null, activeSince: 0, lastPoint: null, result: null, stopBloom: null,
-    shareHash: '', restored: false, gender: null, age: null, pstep: 0,
+    shareHash: '', restored: false, own: false, gender: null, age: null, pstep: 0,
   };
 
   // ---------- 画面 ----------
@@ -312,6 +312,8 @@
     if (!saved) return false;
     Object.assign(state, { fills: saved.fills, answers: saved.answers, nickname: saved.nickname, gender: saved.gender, age: saved.age, step: STEPS.length, restored: true });
     state.shareHash = String(hash).replace(/^#/, '');
+    // この端末で診断した自分の結果か（他の人から受け取ったQRコードの結果ではないか）
+    state.own = SH.history().some((x) => x.h === state.shareHash);
     history.replaceState(null, '', '#' + state.shareHash);
     state.result = E.diagnose({ scenes: scenesInput(), answers: saved.answers, hesitation: saved.hesitation, now: saved.date, gender: saved.gender, age: saved.age });
     const all = Object.values(saved.fills).flatMap((f) => Object.values(f));
@@ -385,7 +387,7 @@
     const prof = [D.GENDERS.find((g) => g.id === r.profile.gender), r.profile.age ? { label: r.profile.ageLabel } : null]
       .filter((x) => x && x.label !== '答えない').map((x) => x.label).join('・');
     $('#result').innerHTML = `
-      ${state.restored ? `<p class="restored-note">保存された診断結果を表示しています</p>` : ''}
+      ${state.restored ? `<p class="restored-note">${state.own ? 'これまでの診断結果を表示しています' : '保存された診断結果を表示しています'}</p>` : ''}
       ${prof ? `<p class="restored-note">${prof}の色の傾向と比べて診断しました</p>` : ''}
       <section class="r-hero">
         <p class="r-eyebrow">${name}の心の花</p>
@@ -498,7 +500,8 @@
 
       <div class="r-actions">
         <button class="btn btn-primary" id="saveBtn">心の花カードを保存</button>
-        <button class="btn btn-ghost" id="againBtn">${state.restored ? '自分も塗ってみる' : 'もう一度塗る'}</button>
+        <button class="btn btn-ghost" id="againBtn">${state.restored && !state.own ? '自分も塗ってみる' : 'もう一度塗る'}</button>
+        ${SH.history().length > 1 ? '<button class="btn btn-ghost" id="historyBtn">これまでの診断結果</button>' : ''}
       </div>
       <p class="disclaimer">※ 本診断は色彩心理学の知見をもとにしたエンターテインメントです。医学的・心理学的な診断ではありません。</p>
     `;
@@ -524,6 +527,7 @@
       $('#saveModal').hidden = false;
     });
     $('#againBtn').addEventListener('click', restart);
+    if ($('#historyBtn')) $('#historyBtn').addEventListener('click', renderHistory);
     $('#copyUrl').addEventListener('click', async (e) => {
       const input = $('#shareUrl');
       try { await navigator.clipboard.writeText(input.value); }
@@ -605,7 +609,7 @@
   function restart() {
     if (state.stopBloom) { state.stopBloom(); state.stopBloom = null; }
     // 保存URLから開いた他の人の結果なら、プロフィールも引き継がない
-    if (state.restored) Object.assign(state, { nickname: '', gender: null, age: null });
+    if (state.restored && !state.own) Object.assign(state, { nickname: '', gender: null, age: null });
     Object.assign(state, { step: -1, fills: {}, answers: {}, behavior: {}, qviews: {}, active: null, result: null, restored: false, shareHash: '' });
     history.replaceState(null, '', location.pathname + location.search);
     setTint('#FBF7F2');
@@ -613,11 +617,53 @@
     show('intro');
   }
 
+  // ---------- これまでの診断結果 ----------
   function updateLastLink() {
-    const last = SH.lastSaved();
-    const a = $('#lastResult');
-    a.hidden = !(last && SH.decode(last));
-    a.onclick = (e) => { e.preventDefault(); A.Music.start(); restoreFromHash(last); };
+    const n = SH.history().length;
+    const a = $('#historyLink');
+    a.hidden = n === 0;
+    a.textContent = `これまでの診断結果（${n}件）`;
+    a.onclick = (e) => { e.preventDefault(); A.Sound.ensure(); A.Music.start(); renderHistory(); };
+  }
+
+  function fmtDate(t, d) {
+    if (t) {
+      const x = new Date(t);
+      return `${x.getFullYear()}年${x.getMonth() + 1}月${x.getDate()}日 ${x.getHours()}:${String(x.getMinutes()).padStart(2, '0')}`;
+    }
+    return `${d.getFullYear()}年${d.getMonth() + 1}月`;
+  }
+
+  function renderHistory() {
+    const list = SH.history();
+    if (!list.length) { updateLastLink(); show('intro'); return; }
+    const ul = $('#historyList');
+    ul.innerHTML = list.map((item) => {
+      const s = SH.decode(item.h);
+      const scenes = {};
+      SC.SCENES.forEach((sc) => { scenes[sc.id] = sc.regions.map((r) => ({ id: r.id, weight: r.weight, hex: s.fills[sc.id][r.id] })); });
+      const r = E.diagnose({ scenes, answers: s.answers, hesitation: s.hesitation, now: s.date, gender: s.gender, age: s.age });
+      const cols = [s.fills.sky.sky, s.fills.room.wall, s.fills.door.light, s.fills.love.mine, r.lucky.color.hex];
+      return `<li class="h-item">
+        <button class="h-open" data-h="${esc(item.h)}">
+          <span class="h-swatch" style="background:conic-gradient(${cols.map((c, i) => `${c} ${i * 20}% ${(i + 1) * 20}%`).join(',')})"></span>
+          <span class="h-text">
+            <small>${fmtDate(item.t, s.date)}${s.nickname ? `　${esc(s.nickname)} さん` : ''}</small>
+            <b>${esc(r.archetype.name)}</b>
+            <span>${esc(r.emotion.name)} ・ ${esc(r.future.title)}</span>
+          </span>
+        </button>
+        <button class="h-del" data-h="${esc(item.h)}" aria-label="この結果を削除">削除</button>
+      </li>`;
+    }).join('');
+    ul.querySelectorAll('.h-open').forEach((b) => b.addEventListener('click', () => restoreFromHash(b.dataset.h)));
+    ul.querySelectorAll('.h-del').forEach((b) => b.addEventListener('click', () => {
+      if (!confirm('この診断結果を削除しますか？（元に戻せません）')) return;
+      SH.removeHistory(b.dataset.h);
+      updateLastLink();
+      renderHistory();
+    }));
+    show('history');
   }
 
   // ---------- 起動 ----------
@@ -635,6 +681,7 @@
     });
     $('#pBack').addEventListener('click', () => (state.pstep > 0 ? renderProfile(state.pstep - 1) : show('intro')));
     $('#nextBtn').addEventListener('click', next);
+    $('#historyBack').addEventListener('click', () => { updateLastLink(); show('intro'); });
     // 質問の読み上げ（日本語の声がある端末だけボタンを出す）。設定はこの端末に記憶する
     A.Voice.init();
     try { if (localStorage.getItem('irokokoro:voice') === 'off') A.Voice.enabled = false; } catch (e) { /* noop */ }

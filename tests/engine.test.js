@@ -235,6 +235,23 @@ test('性別・年代は感情や性格タイプ（PAD）を変えず、特性�
   assert.ok(b.partner.conds.includes(CE.data.PARTNER_AGE[b.partner.age][6]));
   assert.ok(a.future.stage.startsWith('20代') && b.future.stage.startsWith('60代'));
 });
+test('これまでの診断結果：新しい順に保存・重複なし・削除・旧形式の「前回」を引き継ぐ', () => {
+  const store = {};
+  globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+  const fills = {};
+  CE.scenes.SCENES.forEach((sc) => { fills[sc.id] = {}; sc.regions.forEach((r) => { fills[sc.id][r.id] = CE.share.SWATCHES[8]; }); });
+  const mk = (q1) => CE.share.encode({ fills, answers: { q1, q2: 'B1.tea', q3: 'C1.cat' }, hesitation: 0.2, date: new Date(2026, 11, 15), nickname: '' });
+  const [a, b, c] = [mk('A1.sunny'), mk('A2.rest'), mk('A3.song')];
+  store['irokokoro:last'] = a;                       // 以前の版の保存
+  assert.deepStrictEqual(CE.share.history().map((x) => x.h), [a]);
+  CE.share.remember(b, 2); CE.share.remember(c, 3); CE.share.remember(b, 4);
+  assert.deepStrictEqual(CE.share.history().map((x) => x.h), [b, c, a]);
+  CE.share.removeHistory(c);
+  assert.deepStrictEqual(CE.share.history().map((x) => x.h), [b, a]);
+  for (let i = 0; i < 60; i++) CE.share.remember(mk('A1.sunny').replace('.20.', '.' + String(i).padStart(2, '0').slice(-2) + '.'), 10 + i);
+  assert.ok(CE.share.history().length <= 50);
+  delete globalThis.localStorage;
+});
 test('壊れたURLは null を返す', () => {
   for (const bad of ['', '#x=1', '#r=2.abc', '#r=2.' + '0'.repeat(12) + '.000.10.202612.x9', '#r=3.' + '0'.repeat(12) + '.000.10.202612', '#r=1.zzz.000.10.202612', '#r=1.' + '0'.repeat(12) + '.009.10.202612', '#r=1.' + '0'.repeat(12) + '.000.10.202613']) assert.strictEqual(CE.share.decode(bad), null, bad);
 });

@@ -14,6 +14,8 @@
   const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz';
   const QIDS = ['q1', 'q2', 'q3'];
   const STORE_KEY = 'irokokoro:last';
+  const HISTORY_KEY = 'irokokoro:history';
+  const HISTORY_MAX = 50;
 
   /** パレット順（淡・彩・深 × 10色相 → 無彩色） */
   const SWATCHES = [0, 1, 2].flatMap((t) => D.PALETTE.map(([, list]) => list[t][1])).concat(D.NEUTRALS.map((n) => n[1]));
@@ -110,13 +112,36 @@
     return base + '#' + hashBody;
   }
 
-  function remember(hashBody) {
+  // ---------- これまでの診断結果（この端末の localStorage に新しい順で最大50件） ----------
+  // 各件は { h: URLのハッシュ, t: 診断した日時(ms) }。結果そのものはハッシュから毎回計算し直す。
+  function history() {
+    let list = [];
+    try { list = JSON.parse(root.localStorage.getItem(HISTORY_KEY) || '[]'); } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    // 以前の版で保存した「前回の結果」1件を引き継ぐ
+    const last = lastSaved();
+    if (last && !list.some((x) => x.h === last) && decode(last)) {
+      list.push({ h: last, t: 0 });
+      saveHistory(list);
+    }
+    return list.filter((x) => x && typeof x.h === 'string' && decode(x.h));
+  }
+  function saveHistory(list) {
+    try { root.localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, HISTORY_MAX))); } catch (e) { /* 保存不可の環境では無視 */ }
+  }
+  function removeHistory(hashBody) {
+    saveHistory(history().filter((x) => x.h !== hashBody));
+    if (lastSaved() === hashBody) { try { root.localStorage.removeItem(STORE_KEY); } catch (e) { /* noop */ } }
+  }
+
+  function remember(hashBody, time = Date.now()) {
     try { root.localStorage.setItem(STORE_KEY, hashBody); } catch (e) { /* 保存不可の環境では無視 */ }
+    saveHistory([{ h: hashBody, t: time }, ...history().filter((x) => x.h !== hashBody)]);
   }
   function lastSaved() {
     try { return root.localStorage.getItem(STORE_KEY); } catch (e) { return null; }
   }
 
-  CE.share = { encode, decode, urlFor, remember, lastSaved, SWATCHES };
+  CE.share = { encode, decode, urlFor, remember, lastSaved, history, removeHistory, SWATCHES };
   if (typeof module !== 'undefined' && module.exports) module.exports = CE;
 })(typeof window !== 'undefined' ? window : globalThis);
