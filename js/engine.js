@@ -1,0 +1,342 @@
+/* =========================================================
+ * いろこころ  engine.js
+ * クロマ・レゾナンス法（Chroma Resonance Method）診断エンジン
+ * ========================================================= */
+(function (root) {
+  'use strict';
+  const CE = (root.CE = root.CE || {});
+  const C = CE.color;
+  const D = CE.data;
+  const clamp = C.clamp;
+
+  // ---------- ユーティリティ ----------
+  const v3 = (p, a, d) => ({ p, a, d });
+  const add = (x, y, k = 1) => v3(x.p + y.p * k, x.a + y.a * k, x.d + y.d * k);
+  const scale = (x, k) => v3(x.p * k, x.a * k, x.d * k);
+  const sub = (x, y) => v3(x.p - y.p, x.a - y.a, x.d - y.d);
+  const clampV = (x) => v3(clamp(x.p, -1, 1), clamp(x.a, -1, 1), clamp(x.d, -1, 1));
+  const fromArr = (a) => v3(a[0], a[1], a[2]);
+  const dist = (x, y) => Math.hypot(x.p - y.p, x.a - y.a, x.d - y.d);
+  const sigmoid = (x) => 1 / (1 + Math.exp(-x));
+
+  function hashString(s) {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function mulberry32(seed) {
+    return function () {
+      seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function familyOf(color) {
+    const { h } = color.hsl;
+    if (C.chroma(color.hsl) < 0.1) return 'neutral';
+    if (h < 12 || h >= 348) return 'red';
+    if (h < 40) return 'orange';
+    if (h < 68) return 'yellow';
+    if (h < 165) return 'green';
+    if (h < 252) return 'blue';
+    if (h < 300) return 'purple';
+    return 'pink';
+  }
+
+  // ---------- Step 1: 色 → PAD（アンカー・カーネル・ハイブリッド） ----------
+  // 色相補正テーブル（Valdez & Mehrabian の色相傾向を補間）
+  const HUE_TABLE = [
+    // deg,   P,     A,     D
+    [0, 0.0, 0.25, 0.15], [30, 0.05, 0.2, 0.0], [55, -0.1, 0.1, -0.1], [85, -0.15, 0.15, 0.1],
+    [130, 0.1, -0.1, 0.0], [180, 0.15, -0.15, -0.1], [220, 0.2, -0.2, 0.05], [275, 0.05, 0.0, 0.15],
+    [320, 0.05, 0.1, 0.0], [360, 0.0, 0.25, 0.15],
+  ];
+  function hueTerm(h) {
+    for (let i = 0; i < HUE_TABLE.length - 1; i++) {
+      const [h0, ...a] = HUE_TABLE[i];
+      const [h1, ...b] = HUE_TABLE[i + 1];
+      if (h >= h0 && h <= h1) {
+        const t = (h - h0) / (h1 - h0);
+        return v3(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+      }
+    }
+    return v3(0, 0, 0);
+  }
+
+  function regressionPAD(color) {
+    const B = color.hsl.l / 100;
+    const S = C.chroma(color.hsl);
+    const P = ((0.69 * B + 0.22 * S) / 0.91) * 2 - 1;
+    const A = ((-0.31 * B + 0.6 * S + 0.31) / 0.91) * 2 - 1;
+    const Dm = ((-0.76 * B + 0.32 * S + 0.76) / 1.08) * 2 - 1;
+    const base = scale(v3(P, A, Dm), 0.8);
+    return clampV(add(base, hueTerm(color.hsl.h), Math.max(S, 0.15) * 1.2));
+  }
+
+  const ANCHOR_CACHE = D.ANCHORS.map((a) => {
+    const c = C.makeColor(a.hex);
+    return { lab: C.rgbToLab(c.rgb), pad: v3(a.p, a.a, a.d) };
+  });
+
+  const padCache = new Map();
+  function colorToPAD(color) {
+    if (padCache.has(color.hex)) return padCache.get(color.hex);
+    const lab = C.rgbToLab(color.rgb);
+    let sw = 0, acc = v3(0, 0, 0);
+    for (const an of ANCHOR_CACHE) {
+      const de = C.deltaE2000(lab, an.lab);
+      const w = Math.exp(-Math.pow(de / 16, 2));
+      sw += w;
+      acc = add(acc, an.pad, w);
+    }
+    const reg = regressionPAD(color);
+    const alpha = sw / (sw + 0.15);
+    const anchor = sw > 1e-9 ? scale(acc, 1 / sw) : reg;
+    const pad = clampV(add(scale(anchor, alpha), reg, 1 - alpha));
+    padCache.set(color.hex, pad);
+    return pad;
+  }
+
+  // ---------- Step 2: シーン評価 ----------
+  /** regions: [{id, weight, hex}] */
+  function evaluateScene(regions) {
+    const items = regions.map((r) => ({ color: C.makeColor(r.hex), weight: r.weight }));
+    const tot = items.reduce((s, i) => s + i.weight, 0);
+    let pad = v3(0, 0, 0);
+    items.forEach((i) => { pad = add(pad, colorToPAD(i.color), i.weight / tot); });
+    const ev = C.evaluateWeighted(items);
+    const adj = v3(0.25 * ev.harmony, 0.35 * (ev.tension - 0.3), 0.2 * (ev.contrast - 0.3));
+    return { pad: clampV(add(pad, adj)), raw: pad, ...ev, colors: items.map((i) => i.color) };
+  }
+
+  // ---------- Step 3: 迷い指数 ----------
+  function hesitationIndex(behavior) {
+    const list = Object.values(behavior || {}).flat();
+    if (!list.length) return 0.3;
+    const avgT = list.reduce((s, b) => s + (b.time || 0), 0) / list.length;
+    const avgR = list.reduce((s, b) => s + (b.repaints || 0), 0) / list.length;
+    return clamp(sigmoid((avgT - 4.5) / 2.5) * 0.7 + (Math.min(avgR, 3) / 3) * 0.3, 0, 1);
+  }
+
+  // 母集団キャリブレーション（tests/engine.test.js --calibrate のランダム塗り2万回で推定）
+  // 各層の中央値と標準偏差。個人の値を「母集団の中でどこにいるか」に変換して感情空間へ写像する。
+  // ZCA白色化：m = 平均, W = Σ^(-1/2)。相関した P/A/D を独立な軸に直し、8タイプが偏りなく出るようにする。
+  const CAL = {
+    now: { m: [0.4814, -0.1894, -0.0111], W: [5.9033, -0.8937, 1.9317, -0.8937, 4.6126, -2.1027, 1.9317, -2.1027, 5.2345] }, 
+    core: { m: [0.5125, -0.2165, 0.0516], W: [15.9591, 0.9242, 5.0069, 0.9242, 6.4656, -0.977, 5.0069, -0.977, 8.5436] }, 
+    future: { m: [0.564, -0.1264, 0.0708], W: [9.0403, 0.0172, 3.2513, 0.0172, 4.6603, -1.4356, 3.2513, -1.4356, 5.5273] }, 
+    color: { m: [0.3818, -0.1166, 0.0567], W: [8.1205, -0.6107, 3.2695, -0.6107, 3.2968, -1.5314, 3.2695, -1.5314, 4.9318] }, 
+  };
+  const CENTER = v3(0.25, 0.0, 0.12);
+  const SPREAD = 0.42;
+  function calibrate(x, layer) {
+    const { m, W } = CAL[layer];
+    const d0 = x.p - m[0], d1 = x.a - m[1], d2 = x.d - m[2];
+    const z = [W[0] * d0 + W[1] * d1 + W[2] * d2, W[3] * d0 + W[4] * d1 + W[5] * d2, W[6] * d0 + W[7] * d1 + W[8] * d2];
+    return clampV(v3(CENTER.p + z[0] * SPREAD, CENTER.a + z[1] * SPREAD, CENTER.d + z[2] * SPREAD));
+  }
+  const BASELINE = CENTER;
+  const IDEAL = v3(0.55, 0.05, 0.2);
+
+  // ---------- メイン診断 ----------
+  /**
+   * input = {
+   *   scenes: { sky:[{id,weight,hex}], room:[...], door:[...], love:[...] },
+   *   answers: { q1:'sunny', q2:'tea', q3:'star' },
+   *   behavior: { sky:[{time,repaints}], ... },
+   *   now: Date
+   * }
+   */
+  function diagnose(input) {
+    const now = input.now || new Date();
+    const S = {};
+    for (const k of ['sky', 'room', 'door', 'love']) S[k] = evaluateScene(input.scenes[k]);
+
+    const ans = {};
+    for (const q of ['q1', 'q2', 'q3']) {
+      ans[q] = D.QUESTIONS[q].options.find((o) => o.id === input.answers[q]) || D.QUESTIONS[q].options[0];
+    }
+    const hes = hesitationIndex(input.behavior);
+    const allHex = ['sky', 'room', 'door', 'love'].flatMap((k) => input.scenes[k].map((r) => r.hex)).join('');
+    const rand = mulberry32(hashString(allHex + Object.values(input.answers).join('')));
+    const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+
+    // Step 4: 心の4層
+    const rNow = clampV(add(add(S.sky.pad, fromArr(ans.q1.pad), 0.6), v3(-0.1 * hes, 0.15 * (hes - 0.4), -0.15 * (hes - 0.3))));
+    let rCore = v3(0, 0, 0);
+    rCore = add(rCore, S.sky.pad, 0.2);
+    rCore = add(rCore, S.room.pad, 0.45);
+    rCore = add(rCore, S.door.pad, 0.15);
+    rCore = add(rCore, S.love.pad, 0.2);
+    rCore = clampV(add(rCore, fromArr(ans.q2.pad), 0.5));
+    const rFuture = clampV(add(S.door.pad, fromArr(ans.q3.pad), 0.6));
+    const eNow = calibrate(rNow, 'now');
+    const eCore = calibrate(rCore, 'core');
+    const eFuture = calibrate(rFuture, 'future');
+
+    const allColors = [...S.sky.colors, ...S.room.colors, ...S.door.colors, ...S.love.colors];
+
+    // ---- 感情 ----
+    const emoRank = D.EMOTIONS.map((e) => ({ e, d: dist(eNow, fromArr(e.pad)) })).sort((a, b) => a.d - b.d);
+    const emotion = emoRank[0].e;
+    const emotionConfidence = Math.round(clamp(1 - emoRank[0].d / (emoRank[1].d + emoRank[0].d) , 0, 1) * 100);
+    const emotionSecond = emoRank[1].e;
+
+    // ---- 性格 ----
+    const centered = sub(eCore, BASELINE);
+    const key = (centered.p >= 0 ? '+' : '-') + (centered.a >= 0 ? '+' : '-') + (centered.d >= 0 ? '+' : '-');
+    const archetype = D.ARCHETYPES[key];
+
+    const hues = allColors.filter((c) => C.chroma(c.hsl) > 0.1).map((c) => c.hsl.h * Math.PI / 180);
+    let hueSpread = 0;
+    if (hues.length > 1) {
+      const cx = hues.reduce((s, h) => s + Math.cos(h), 0) / hues.length;
+      const cy = hues.reduce((s, h) => s + Math.sin(h), 0) / hues.length;
+      hueSpread = 1 - Math.hypot(cx, cy); // 円周分散 0..1
+    }
+    const warmRatio = allColors.filter((c) => ['red', 'orange', 'yellow', 'pink'].includes(familyOf(c))).length / allColors.length;
+    const coolRatio = allColors.filter((c) => ['green', 'blue', 'purple'].includes(familyOf(c))).length / allColors.length;
+    const avgHarmony = (S.sky.harmony + S.room.harmony + S.door.harmony + S.love.harmony) / 4;
+    const avgTension = (S.sky.tension + S.room.tension + S.door.tension + S.love.tension) / 4;
+    const tb = (t) => [ans.q1, ans.q2, ans.q3].reduce((s, o) => s + (o.trait[t] || 0), 0);
+    const toScore = (x) => Math.round(30 + 65 * sigmoid(x));
+    const traits = [
+      { id: 'passion', label: '情熱', v: toScore(2.2 * centered.a + 1.5 * (avgTension - 0.3) + 1.6 * (warmRatio - 0.4) + 4 * tb('passion')) },
+      { id: 'kindness', label: 'やさしさ', v: toScore(2.0 * centered.p - 1.5 * centered.d + 1.8 * avgHarmony - 0.4 + 4 * tb('kindness')) },
+      { id: 'intellect', label: '知性', v: toScore(2.0 * centered.d - 1.4 * centered.a + 1.6 * (coolRatio - 0.4) + 4 * tb('intellect')) },
+      { id: 'sensitivity', label: '感受性', v: toScore(3.0 * (hes - 0.35) - 1.2 * centered.d + 1.5 * (hueSpread - 0.4) + 4 * tb('sensitivity')) },
+      { id: 'creativity', label: '創造性', v: toScore(3.0 * (hueSpread - 0.4) + 1.5 * (avgTension - 0.3) + 4 * tb('creativity')) },
+    ];
+    const topTrait = [...traits].sort((a, b) => b.v - a.v)[0];
+
+    const harmonyNote = avgHarmony > 0.45
+      ? '配色に強い統一感があり、物事をまとめ上げる「調和の力」が際立っています。'
+      : avgHarmony > 0.15
+        ? '統一感と個性のバランスが良く、場に合わせて自分を自然に表現できる人です。'
+        : '思いがけない色の組み合わせを選ぶ、型にはまらない独創性の持ち主です。';
+    const tensionNote = avgTension > 0.42
+      ? 'メリハリの効いた配色からは、刺激を力に変える芯の強さが読み取れます。'
+      : avgTension > 0.25
+        ? '程よい緊張感のある配色は、オンとオフを上手に切り替えられる証です。'
+        : 'やわらかく溶け合う配色は、人と争わず穏やかな関係を築く才能を示しています。';
+    const hesNote = hes > 0.55
+      ? '塗る前にじっくり迷った時間は、物事を丁寧に味わう繊細さの表れ。'
+      : hes < 0.25
+        ? '迷わず色を決めた潔さは、直感を信じられる心の強さの表れ。'
+        : '迷いすぎず急ぎすぎない選び方は、心のバランスが取れている証。';
+
+    // ---- 未来 ----
+    const M = sub(eFuture, eNow);
+    const comps = [['P', M.p * 1.1], ['A', M.a], ['D', M.d]];
+    comps.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
+    const futureKey = comps[0][0] + (comps[0][1] >= 0 ? '+' : '-');
+    const future = D.FUTURES[futureKey];
+    const month = (n) => {
+      const d = new Date(now.getFullYear(), now.getMonth() + n, 1);
+      return `${d.getFullYear()}年${d.getMonth() + 1}月`;
+    };
+    const timeline = [1, 3, 6].map((n, i) => ({ when: month(n), label: ['1ヶ月後', '3ヶ月後', '半年後'][i], text: future.steps[i] }));
+    const momentum = Math.round(clamp(0.25 + Math.hypot(M.p, M.a, M.d) / 2.4, 0, 1) * 100);
+
+    // ---- 恋愛・理想の相手 ----
+    const loveRegions = input.scenes.love;
+    const myUmb = C.makeColor(loveRegions.find((r) => r.id === 'mine').hex);
+    const theirUmb = C.makeColor(loveRegions.find((r) => r.id === 'theirs').hex);
+    const town = C.makeColor(loveRegions.find((r) => r.id === 'town').hex);
+    const model = v3(0.6 * eCore.p + 0.3, -0.8 * eCore.a, -0.7 * eCore.d + 0.25);
+    const partnerTarget = clampV(add(scale(model, 0.45), calibrate(colorToPAD(theirUmb), 'color'), 0.55));
+    // 相手タイプ空間へ分布合わせ（平均・標準偏差のモーメントマッチング）
+    const PT_M = [0.356, 0.08, 0.118], PT_S = [0.272, 0.216, 0.245], PR_M = [0.44, 0.016, 0.145], PR_S = [0.186, 0.442, 0.393];
+    const pt = v3(PR_M[0] + (partnerTarget.p - PT_M[0]) / PT_S[0] * PR_S[0],
+      PR_M[1] + (partnerTarget.a - PT_M[1]) / PT_S[1] * PR_S[1],
+      PR_M[2] + (partnerTarget.d - PT_M[2]) / PT_S[2] * PR_S[2]);
+    const partner = D.PARTNERS.map((p) => ({ p, d: dist(pt, fromArr(p.pad)) })).sort((a, b) => a.d - b.d)[0].p;
+    const umbPair = C.evaluatePair(myUmb, theirUmb);
+    const townA = C.evaluatePair(town, myUmb), townB = C.evaluatePair(town, theirUmb);
+    const compatibility = Math.round(clamp(72 + 18 * umbPair.harmony + 6 * ((townA.harmony + townB.harmony) / 2) - 8 * Math.abs(umbPair.tension - 0.35), 58, 99));
+    const conds = [...partner.conds];
+    // 決定論的シャッフルで5条件中4つ + 色にまつわる条件
+    for (let i = conds.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [conds[i], conds[j]] = [conds[j], conds[i]]; }
+    const theirFam = D.FAMILY_LABEL[familyOf(theirUmb)];
+    const partnerConds = [...conds.slice(0, 4), `${theirFam}の色が似合う、または好きな人`];
+
+    // ---- ラッキー ----
+    const target = clampV(add(eNow, sub(IDEAL, eNow), 0.4));
+    const famCount = {};
+    allColors.forEach((c) => { const f = familyOf(c); famCount[f] = (famCount[f] || 0) + 1; });
+    const mainColor = [...S.room.colors].sort((a, b) => C.chroma(b.hsl) - C.chroma(a.hsl))[0];
+    const waScored = D.WA_COLORS.map(([name, hex, meaning]) => {
+      const c = C.makeColor(hex);
+      const fam = familyOf(c);
+      const missing = famCount[fam] ? 0 : 1;
+      const score = dist(calibrate(colorToPAD(c), 'color'), target) - 0.25 * C.evaluatePair(c, mainColor).harmony - 0.1 * missing;
+      return { name, hex: c.hex, meaning, color: c, fam, score };
+    }).sort((a, b) => a.score - b.score);
+    const luckyColor = waScored[0];
+    const subLucky = waScored.find((w) => w.fam !== luckyColor.fam && C.evaluatePair(w.color, luckyColor.color).harmony > 0.2) || waScored[1];
+
+    const motifs = [ans.q1.motif, ans.q2.motif, ans.q3.motif];
+    const scoreThing = (t, famBonus) => dist(fromArr(t.pad), target)
+      - (famBonus && t.fam === luckyColor.fam ? 0.12 : 0)
+      - (motifs.includes(t.motif) ? 0.1 : 0);
+    const item = [...D.ITEMS].sort((a, b) => scoreThing(a, true) - scoreThing(b, true))[0];
+    const spot = [...D.SPOTS].sort((a, b) => scoreThing(a) - scoreThing(b))[0];
+    const action = [...D.ACTIONS].sort((a, b) => scoreThing(a) - scoreThing(b))[0];
+    const luckyNumber = (hashString(allHex) % 9) + 1;
+    const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
+    const luckyDay = weekdays[Math.round(((luckyColor.color.hsl.h % 360) / 360) * 6)];
+
+    // 開運配色：ラッキーカラー（地）＋つなぐ色＋あなたのメイン色（アクセント）
+    const bridge = D.WA_COLORS.map(([name, hex]) => ({ name, color: C.makeColor(hex) }))
+      .filter((w) => w.color.hex !== luckyColor.hex && w.color.hex !== mainColor.hex)
+      .map((w) => ({ ...w, s: C.evaluateWeighted([
+        { color: luckyColor.color, weight: 0.7 }, { color: w.color, weight: 0.25 }, { color: mainColor, weight: 0.05 }]).harmony }))
+      .sort((a, b) => b.s - a.s)[0];
+    const luckyPalette = [
+      { name: luckyColor.name, hex: luckyColor.hex, role: 'ベース 70%' },
+      { name: bridge.name, hex: bridge.color.hex, role: 'サブ 25%' },
+      { name: 'あなたの色', hex: mainColor.hex, role: 'アクセント 5%' },
+    ];
+
+    // ---- 運勢 ----
+    const star = (x) => clamp(Math.round(1 + 4 * sigmoid(x)), 1, 5);
+    const fortunes = [
+      { id: 'love', label: '恋愛運', v: star(2.2 * umbPair.harmony + 1.5 * eFuture.p + 0.8 * (theirUmb.hsl.l / 100 - 0.5)) },
+      { id: 'work', label: '仕事運', v: star(2.0 * eFuture.d + 2.0 * S.door.contrast + 0.8 * eFuture.a - 0.6) },
+      { id: 'money', label: '金運', v: star(1.6 * S.door.harmony + 1.2 * eCore.d + 1.0 * M.p) },
+      { id: 'health', label: '健康運', v: star(1.6 * eNow.p - 2.0 * (avgTension - 0.3) - 1.5 * (hes - 0.4)) },
+    ];
+
+    // ---- 色彩分析 ----
+    // 色のやさしさ：絵ごとに（同じ画面で並ぶ色同士で）評価して平均
+    const perScene = ['sky', 'room', 'door', 'love'].map((k) => C.accessibilityIndex(S[k].colors));
+    const worst = [...perScene].sort((a, b) => a.minDeltaE - b.minDeltaE)[0];
+    const access = { score: Math.round(perScene.reduce((s, a) => s + a.score, 0) / perScene.length), worstType: worst.minDeltaE < 10 ? worst.worstType : null, minDeltaE: worst.minDeltaE };
+    const cvdLabel = { protanopia: '1型色覚', deuteranopia: '2型色覚', tritanopia: '3型色覚' };
+
+    return {
+      scenes: S, hesitation: hes,
+      layers: { now: eNow, core: eCore, future: eFuture, momentum: M },
+      raw: { now: rNow, core: rCore, future: rFuture },
+      emotion, emotionSecond, emotionConfidence,
+      archetype, archetypeKey: key, traits, topTrait,
+      notes: { harmony: harmonyNote, tension: tensionNote, hesitation: hesNote },
+      future: { ...future, key: futureKey, timeline, momentum },
+      partner: { ...partner, target: partnerTarget, conds: partnerConds, compatibility, myUmb: myUmb.hex, theirUmb: theirUmb.hex },
+      lucky: { color: luckyColor, sub: subLucky, item, spot, action, number: luckyNumber, day: luckyDay + '曜日', palette: luckyPalette },
+      fortunes,
+      analysis: {
+        harmony: avgHarmony, tension: avgTension, hueSpread, warmRatio, coolRatio,
+        accessibility: { ...access, label: cvdLabel[access.worstType] || '' },
+        mainColor: mainColor.hex,
+      },
+      allColors: allColors.map((c) => c.hex),
+      pick,
+    };
+  }
+
+  CE.engine = { colorToPAD, regressionPAD, evaluateScene, hesitationIndex, diagnose, familyOf, hashString, mulberry32, BASELINE };
+  if (typeof module !== 'undefined' && module.exports) module.exports = CE;
+})(typeof window !== 'undefined' ? window : globalThis);

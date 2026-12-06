@@ -1,0 +1,169 @@
+/* 診断エンジン検証:  node tests/engine.test.js [--calibrate] */
+'use strict';
+const path = require('path');
+const assert = require('assert');
+globalThis.window = globalThis;
+for (const f of ['color.js', 'data.js', 'engine.js']) require(path.join(__dirname, '..', 'js', f));
+const CE = globalThis.CE;
+const { color: C, engine: E, data: D } = CE;
+
+let passed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('  ✓ ' + name); }
+  catch (e) { console.error('  ✗ ' + name + '\n    ' + e.message); process.exitCode = 1; }
+}
+
+const SWATCHES = [...D.PALETTE.flatMap(([, t]) => t.map((x) => x[1])), ...D.NEUTRALS.map((n) => n[1])];
+const SCENE_DEF = {
+  sky: [['sky', 0.62], ['sea', 0.28], ['moon', 0.1]],
+  room: [['wall', 0.58], ['sofa', 0.3], ['flower', 0.12]],
+  door: [['garden', 0.55], ['door', 0.33], ['light', 0.12]],
+  love: [['town', 0.55], ['mine', 0.25], ['theirs', 0.2]],
+};
+function randomInput(rand) {
+  const pick = (a) => a[Math.floor(rand() * a.length)];
+  const scenes = {};
+  for (const [k, regs] of Object.entries(SCENE_DEF)) scenes[k] = regs.map(([id, weight]) => ({ id, weight, hex: pick(SWATCHES) }));
+  const answers = {};
+  for (const q of ['q1', 'q2', 'q3']) answers[q] = pick(D.QUESTIONS[q].options).id;
+  const behavior = { sky: [{ time: 1 + rand() * 8, repaints: Math.floor(rand() * 3) }] };
+  return { scenes, answers, behavior, now: new Date(2026, 11, 6) };
+}
+
+console.log('\n[color]');
+test('WCAG: 黒×白 = 21:1', () => {
+  assert.strictEqual(Math.round(C.contrastRatio(C.hexToRgb('#000000'), C.hexToRgb('#FFFFFF'))), 21);
+});
+test('WCAG: #DC2626 on white ≈ 4.83', () => {
+  const r = C.contrastRatio(C.hexToRgb('#DC2626'), C.hexToRgb('#FFFFFF'));
+  assert.ok(Math.abs(r - 4.83) < 0.05, r);
+});
+test('ΔE2000: Sharma 2005 テストペア (50,2.6772,-79.7751)/(50,0,-82.7485) = 2.0425', () => {
+  const d = C.deltaE2000({ L: 50, a: 2.6772, b: -79.7751 }, { L: 50, a: 0, b: -82.7485 });
+  assert.ok(Math.abs(d - 2.0425) < 1e-3, d);
+});
+test('色覚シミュレーション: 赤と緑は2型で見分けにくくなる', () => {
+  const g = C.hexToRgb('#22C55E'), r = C.hexToRgb('#EF4444');
+  const normal = C.deltaE2000(C.rgbToLab(g), C.rgbToLab(r));
+  const deut = C.deltaE2000(C.rgbToLab(C.simulateCVD(g, 'deuteranopia')), C.rgbToLab(C.simulateCVD(r, 'deuteranopia')));
+  assert.ok(deut < normal / 2, `${normal} -> ${deut}`);
+});
+test('配色評価: 水色×淡緑は 黄×黒 より調和的で緊張が低い', () => {
+  const a = C.evaluatePair(C.makeColor('#87CEEB'), C.makeColor('#A8E6CF'));
+  const b = C.evaluatePair(C.makeColor('#FFD700'), C.makeColor('#111111'));
+  assert.ok(a.tension < b.tension && a.tension < 0.2, JSON.stringify({ a, b }));
+});
+
+console.log('\n[engine: color → PAD]');
+test('アンカー色はほぼ実測値を再現する', () => {
+  for (const an of D.ANCHORS) {
+    const p = E.colorToPAD(C.makeColor(an.hex));
+    const d = Math.hypot(p.p - an.p, p.a - an.a, p.d - an.d);
+    assert.ok(d < 0.4, `${an.hex} dist ${d.toFixed(2)}`);
+  }
+});
+test('淡いピンクは鮮やかな赤より快・低覚醒', () => {
+  const pink = E.colorToPAD(C.makeColor('#F7D9E8')), red = E.colorToPAD(C.makeColor('#E2475A'));
+  assert.ok(pink.p > red.p && pink.a < red.a);
+});
+test('深い色ほど支配性（重さ）が高い', () => {
+  const navy = E.colorToPAD(C.makeColor('#1C2457')), sky = E.colorToPAD(C.makeColor('#D4E8F6'));
+  assert.ok(navy.d > sky.d);
+});
+
+console.log('\n[engine: diagnose]');
+const sample = {
+  scenes: {
+    sky: [{ id: 'sky', weight: 0.62, hex: '#D4E8F6' }, { id: 'sea', weight: 0.28, hex: '#4FA3DB' }, { id: 'moon', weight: 0.1, hex: '#FAF0C4' }],
+    room: [{ id: 'wall', weight: 0.58, hex: '#F2EBDD' }, { id: 'sofa', weight: 0.3, hex: '#D3EBDA' }, { id: 'flower', weight: 0.12, hex: '#E05A9C' }],
+    door: [{ id: 'garden', weight: 0.55, hex: '#E5F0C8' }, { id: 'door', weight: 0.33, hex: '#8A4A23' }, { id: 'light', weight: 0.12, hex: '#F2C230' }],
+    love: [{ id: 'town', weight: 0.55, hex: '#BFBDBA' }, { id: 'mine', weight: 0.25, hex: '#F7D9E8' }, { id: 'theirs', weight: 0.2, hex: '#1C2457' }],
+  },
+  answers: { q1: 'sunny', q2: 'tea', q3: 'flower' },
+  behavior: { sky: [{ time: 3, repaints: 0 }] },
+  now: new Date(2026, 11, 6),
+};
+test('全項目が出力される', () => {
+  const r = E.diagnose(sample);
+  for (const k of ['emotion', 'archetype', 'traits', 'future', 'partner', 'lucky', 'fortunes', 'analysis']) assert.ok(r[k], k);
+  assert.ok(/^#[0-9A-F]{6}$/.test(r.lucky.color.hex));
+  assert.strictEqual(r.future.timeline[0].when, '2027年1月');
+  assert.ok(r.partner.compatibility >= 58 && r.partner.compatibility <= 99);
+  console.log(`    → ${r.emotion.name} / ${r.archetype.name} / ${r.future.title} / ${r.partner.name} / ${r.lucky.color.name} / ${r.lucky.item.name}`);
+});
+test('決定論的：同じ入力は同じ結果', () => {
+  const a = E.diagnose(sample), b = E.diagnose(sample);
+  assert.deepStrictEqual(
+    [a.emotion.id, a.archetype.name, a.partner.id, a.lucky.color.name, a.partner.conds.join()],
+    [b.emotion.id, b.archetype.name, b.partner.id, b.lucky.color.name, b.partner.conds.join()]);
+});
+test('暗く緊張感のある塗りは、明るく穏やかな塗りと異なる感情になる', () => {
+  const dark = JSON.parse(JSON.stringify(sample));
+  dark.scenes.sky = [{ id: 'sky', weight: 0.62, hex: '#121212' }, { id: 'sea', weight: 0.28, hex: '#7A1F2B' }, { id: 'moon', weight: 0.1, hex: '#F2C230' }];
+  dark.answers.q1 = 'cloudy';
+  dark.now = sample.now;
+  const a = E.diagnose(sample), b = E.diagnose(dark);
+  assert.notStrictEqual(a.emotion.id, b.emotion.id);
+  assert.ok(a.layers.now.p > b.layers.now.p);
+});
+
+// ---- 分布チェック & 基準点キャリブレーション ----
+console.log('\n[distribution: random 20000 runs]');
+const rand = E.mulberry32(42);
+const N = 20000;
+const cnt = { arche: {}, emo: {}, partner: {}, lucky: {}, item: {}, future: {} };
+let core = { p: 0, a: 0, d: 0 };
+for (let i = 0; i < N; i++) {
+  const r = E.diagnose(randomInput(rand));
+  core.p += r.layers.core.p; core.a += r.layers.core.a; core.d += r.layers.core.d;
+  const inc = (o, k) => { o[k] = (o[k] || 0) + 1; };
+  inc(cnt.arche, r.archetype.name); inc(cnt.emo, r.emotion.name); inc(cnt.partner, r.partner.name);
+  inc(cnt.lucky, r.lucky.color.name); inc(cnt.item, r.lucky.item.name); inc(cnt.future, r.future.title);
+}
+const mean = { p: core.p / N, a: core.a / N, d: core.d / N };
+console.log(`  core mean: P=${mean.p.toFixed(3)} A=${mean.a.toFixed(3)} D=${mean.d.toFixed(3)}  (BASELINE ${JSON.stringify(E.BASELINE)})`);
+const show = (title, o) => console.log(`  ${title}: ` + Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(v / N * 100).toFixed(1)}%`).join(', '));
+for (const [k, o] of Object.entries(cnt)) show(k, o);
+
+test('8アーキタイプがすべて出現し、最大でも30%未満', () => {
+  assert.strictEqual(Object.keys(cnt.arche).length, 8);
+  assert.ok(Math.max(...Object.values(cnt.arche)) / N < 0.3);
+});
+test('感情は8種類以上が出現', () => assert.ok(Object.keys(cnt.emo).length >= 8));
+test('理想の相手は6タイプ以上が出現', () => assert.ok(Object.keys(cnt.partner).length >= 6));
+test('ラッキーカラーは12色以上が出現', () => assert.ok(Object.keys(cnt.lucky).length >= 12));
+test('基準点が母集団平均と近い (|Δ| < 0.05)', () => {
+  assert.ok(Math.abs(mean.p - E.BASELINE.p) < 0.05 && Math.abs(mean.a - E.BASELINE.a) < 0.05 && Math.abs(mean.d - E.BASELINE.d) < 0.05);
+});
+
+if (process.argv.includes('--calibrate')) {
+  const r2 = E.mulberry32(7); const L = { now: [], core: [], future: [] };
+  for (let i = 0; i < N; i++) { const r = E.diagnose(randomInput(r2)); for (const k in L) L[k].push(r.raw[k]); }
+  const stat = (arr, ax) => { const v = arr.map((x) => x[ax]).sort((a, b) => a - b); const m = v.reduce((s, x) => s + x, 0) / v.length;
+    return { med: +v[v.length >> 1].toFixed(3), std: +Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / v.length).toFixed(3) }; };
+  const corr = (arr, a, b) => { const n = arr.length, ma = arr.reduce((s, x) => s + x[a], 0) / n, mb = arr.reduce((s, x) => s + x[b], 0) / n;
+    let c = 0, va = 0, vb = 0; for (const x of arr) { c += (x[a] - ma) * (x[b] - mb); va += (x[a] - ma) ** 2; vb += (x[b] - mb) ** 2; } return +(c / Math.sqrt(va * vb)).toFixed(2); };
+  for (const k in L) console.log(k, JSON.stringify({ p: stat(L[k], 'p'), a: stat(L[k], 'a'), d: stat(L[k], 'd') }), 'corr pa/pd/ad', corr(L[k], 'p', 'a'), corr(L[k], 'p', 'd'), corr(L[k], 'a', 'd'));
+  // ZCA 白色化行列 W = Σ^(-1/2)（Jacobi 固有値分解）
+  const zca = (arr) => {
+    const ax = ['p', 'a', 'd'], n = arr.length;
+    const m = ax.map((a) => arr.reduce((s, x) => s + x[a], 0) / n);
+    const S = ax.map((a, i) => ax.map((b, j) => arr.reduce((s, x) => s + (x[a] - m[i]) * (x[b] - m[j]), 0) / n));
+    let A = S.map((r) => r.slice()), V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    for (let it = 0; it < 100; it++) {
+      let p = 0, q = 1; for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) if (Math.abs(A[i][j]) > Math.abs(A[p][q])) { p = i; q = j; }
+      if (Math.abs(A[p][q]) < 1e-12) break;
+      const th = 0.5 * Math.atan2(2 * A[p][q], A[q][q] - A[p][p]), c = Math.cos(th), s = Math.sin(th);
+      const J = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]; J[p][p] = c; J[q][q] = c; J[p][q] = s; J[q][p] = -s;
+      const mul = (X, Y) => X.map((r, i) => Y[0].map((_, j) => r.reduce((t, _, k) => t + X[i][k] * Y[k][j], 0)));
+      const Jt = J[0].map((_, i) => J.map((r) => r[i]));
+      A = mul(mul(Jt, A), J); V = mul(V, J);
+    }
+    const W = [0, 1, 2].map((i) => [0, 1, 2].map((j) => [0, 1, 2].reduce((t, k) => t + V[i][k] * V[j][k] / Math.sqrt(A[k][k]), 0)));
+    return { m: m.map((x) => +x.toFixed(4)), W: W.flat().map((x) => +x.toFixed(4)) };
+  };
+  for (const k in L) console.log('CAL', k, JSON.stringify(zca(L[k])));
+  const colorPads = [...SWATCHES, ...D.WA_COLORS.map((w) => w[1])].map((h) => E.colorToPAD(C.makeColor(h)));
+  console.log('CAL', 'color', JSON.stringify(zca(colorPads)));
+}
+console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}\n`);

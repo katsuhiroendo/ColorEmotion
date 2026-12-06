@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>いろこころ ― 塗り絵で心をひらく色彩診断</title>
+  <meta name="description" content="4枚の絵を好きな色で塗るだけ。色彩心理学にもとづく独自アルゴリズムで、今の感情・性格・未来・理想の相手・ラッキーカラーを診断します。">
+  <meta name="theme-color" content="#FBF7F2">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500;600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- 共有SVGフィルタ（水彩のにじみ・紙の質感） -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <filter id="watercolor" x="-5%" y="-5%" width="110%" height="110%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="n"/>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G" result="d"/>
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="8" result="g"/>
+        <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -0.3 1.08" result="ga"/>
+        <feComposite in="d" in2="ga" operator="in"/>
+      </filter>
+      <filter id="paperGrain">
+        <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="11"/>
+        <feColorMatrix type="matrix" values="0 0 0 0 0.42  0 0 0 0 0.35  0 0 0 0 0.3  0 0 0 0.09 0"/>
+      </filter>
+    </defs>
+  </svg>
+
+  <canvas id="ambient" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <button class="logo" id="logoBtn" aria-label="はじめに戻る">いろこころ</button>
+    <div class="progress" id="progress" aria-hidden="true"></div>
+    <button class="sound-toggle" id="soundBtn" aria-pressed="true" aria-label="色の音を切り替え">
+      <span class="sound-on">♪ 音あり</span><span class="sound-off">音なし</span>
+    </button>
+  </header>
+
+  <main id="app">
+    <!-- オープニング -->
+    <section class="screen" id="screen-intro" data-active>
+      <div class="intro">
+        <p class="intro-eyebrow">Color Emotion Atelier</p>
+        <h1 class="intro-title"><span>いろ</span><span>こころ</span></h1>
+        <p class="intro-sub">塗り絵で心をひらく、色彩診断</p>
+        <div class="intro-art" aria-hidden="true">
+          <span style="--c:#F3C9CF;--d:0s"></span><span style="--c:#CFE0D3;--d:.6s"></span><span style="--c:#D9D0EA;--d:1.2s"></span><span style="--c:#F6E2C0;--d:1.8s"></span>
+        </div>
+        <p class="intro-lead">
+          4枚の線画を、心の赴くままに塗ってください。<br>
+          あなたが選んだ色、その明るさと鮮やかさ、組み合わせ、<br class="pc">そして<em>迷った時間</em>までを読み解いて、<br>
+          今の感情・本当の性格・これからの未来・幸せになれる相手をお届けします。
+        </p>
+        <label class="nick">
+          <span>お名前（ニックネーム・任意）</span>
+          <input id="nickname" type="text" maxlength="12" placeholder="例）さくら" autocomplete="nickname">
+        </label>
+        <button class="btn btn-primary" id="startBtn">アトリエに入る</button>
+        <p class="intro-note">所要時間 約3分 ／ 塗るたびにやさしい音が鳴ります</p>
+      </div>
+    </section>
+
+    <!-- 呼吸 -->
+    <section class="screen" id="screen-breath">
+      <div class="breath">
+        <div class="breath-circle"><span id="breathText">吸って…</span></div>
+        <p class="breath-lead">ひとつ深呼吸をして、心を絵の中へ。</p>
+        <button class="btn btn-ghost" id="skipBreath">はじめる</button>
+      </div>
+    </section>
+
+    <!-- 塗り絵 -->
+    <section class="screen" id="screen-paint">
+      <div class="paint">
+        <div class="paint-stage">
+          <div class="scene-head">
+            <p class="scene-layer" id="sceneLayer"></p>
+            <h2 class="scene-title" id="sceneTitle"></h2>
+          </div>
+          <div class="canvas-frame" id="sceneHost"></div>
+          <p class="hint" id="paintHint">塗りたい場所をタップして、下の色を選んでください</p>
+        </div>
+        <div class="paint-panel">
+          <p class="story" id="sceneStory"></p>
+          <div class="chips" id="regionChips" role="tablist" aria-label="塗る場所"></div>
+          <div class="palette" id="palette" aria-label="色のパレット"></div>
+          <div class="panel-foot">
+            <label class="custom-color">
+              <input type="color" id="customColor" value="#C98B8B">
+              <span>自由な色で塗る</span>
+            </label>
+            <button class="btn btn-primary" id="nextBtn" disabled>次へ</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 絵カード質問 -->
+    <section class="screen" id="screen-question">
+      <div class="question">
+        <p class="scene-layer">ひと休みの質問</p>
+        <h2 class="scene-title" id="qTitle"></h2>
+        <p class="story" id="qLead"></p>
+        <div class="cards" id="qCards"></div>
+      </div>
+    </section>
+
+    <!-- 調合 -->
+    <section class="screen" id="screen-brew">
+      <div class="brew">
+        <div class="brew-orb" id="brewOrb"></div>
+        <p class="brew-title">あなたの色を調合しています</p>
+        <p class="brew-step" id="brewStep">色の明るさと鮮やかさを読み取っています…</p>
+      </div>
+    </section>
+
+    <!-- 結果 -->
+    <section class="screen" id="screen-result">
+      <div class="result" id="result"></div>
+    </section>
+  </main>
+
+  <div class="modal" id="saveModal" hidden>
+    <div class="modal-body">
+      <p class="modal-title">心の花のカード</p>
+      <img id="saveImg" alt="診断結果カード">
+      <p class="modal-note">スマートフォンは画像を長押しで保存できます</p>
+      <div class="modal-actions">
+        <a class="btn btn-primary" id="saveLink" download="irokokoro.png">画像をダウンロード</a>
+        <button class="btn btn-ghost" id="closeModal">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/color.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/scenes.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
