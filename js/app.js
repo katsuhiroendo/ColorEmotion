@@ -17,7 +17,7 @@
   const state = {
     step: -1, nickname: '', fills: {}, answers: {}, behavior: {}, qviews: {},
     active: null, activeSince: 0, lastPoint: null, result: null, stopBloom: null,
-    shareHash: '', restored: false, gender: null, age: null,
+    shareHash: '', restored: false, gender: null, age: null, pstep: 0,
   };
 
   // ---------- 画面 ----------
@@ -532,24 +532,77 @@
     });
   }
 
+  // ---------- はじめの質問（お名前・性別・年代を1ページずつ） ----------
+  const PROFILE_PAGES = [
+    { key: 'nickname', title: 'お名前を教えてください', lead: '心の花カードに入るお名前です。<br>ニックネームでも、空欄のままでも大丈夫です。' },
+    { key: 'gender', title: 'あなたの性別は？', lead: '同じ性別の人の色の好みと比べて、<br>あなたらしさを読み解きます。' },
+    { key: 'age', title: 'あなたの年代は？', lead: '同じ世代の人の色の好みと比べて、<br>より細やかに診断します。' },
+  ];
+  const GENDER_GLYPH = { f: '♀', m: '♂', n: '…' };
+  function renderProfile(i) {
+    state.pstep = i;
+    const page = PROFILE_PAGES[i];
+    $('#pStep').textContent = `はじめに ${i + 1} / ${PROFILE_PAGES.length}`;
+    $('#pDots').innerHTML = PROFILE_PAGES.map((_, k) => `<i class="${k < i ? 'done' : k === i ? 'now' : ''}"></i>`).join('');
+    $('#pTitle').textContent = page.title;
+    $('#pLead').innerHTML = page.lead;
+    const body = $('#pBody');
+    if (page.key === 'nickname') {
+      body.innerHTML = `
+        <form class="nick" id="nickForm" autocomplete="off">
+          <input id="nickname" type="text" maxlength="12" placeholder="例）さくら" autocomplete="nickname" aria-label="お名前（ニックネーム・任意）" value="${esc(state.nickname)}">
+          <button class="btn btn-primary" type="submit">${state.nickname ? '次へ' : '次へ（空欄でもOK）'}</button>
+        </form>`;
+      const input = $('#nickname');
+      input.addEventListener('input', () => { body.querySelector('button').textContent = input.value.trim() ? '次へ' : '次へ（空欄でもOK）'; });
+      $('#nickForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.nickname = input.value.trim();
+        input.blur();
+        A.Sound.play('#F3C9CF', 0.5);
+        renderProfile(1);
+      });
+    } else {
+      const opts = page.key === 'gender'
+        ? D.GENDERS.map((g) => ({ v: g.id, label: g.label, glyph: GENDER_GLYPH[g.id] }))
+        : D.AGES.map((a) => ({ v: a.id, label: a.label, glyph: a.id ? `${a.label.match(/\d+/)[0]}<small>${a.id === 6 ? '代〜' : '代'}</small>` : '…' }));
+      const tints = ['#F3C9CF', '#F6E2C0', '#CFE0D3', '#D4E8F6', '#D9D0EA', '#F2D9C4', '#E6E1DA'];
+      body.innerHTML = `<div class="cards p-cards ${page.key}">${opts.map((o, k) => `
+        <button class="card-opt ${state[page.key] !== null && String(state[page.key]) === String(o.v) ? 'chosen' : ''}" data-v="${o.v}" aria-label="${o.label}">
+          <span class="icon-wrap" style="--ic:${tints[k % tints.length]}"><b class="glyph">${o.glyph}</b></span>
+          ${page.key === 'age' && o.v ? '' : `<span>${o.label}</span>`}
+        </button>`).join('')}</div>`;
+      body.querySelectorAll('.card-opt').forEach((b, k) => b.addEventListener('click', () => {
+        state[page.key] = page.key === 'age' ? Number(b.dataset.v) : b.dataset.v;
+        body.querySelectorAll('.card-opt').forEach((x) => x.classList.toggle('chosen', x === b));
+        A.Sound.play(tints[k % tints.length], 0.6);
+        setTimeout(() => (i + 1 < PROFILE_PAGES.length ? renderProfile(i + 1) : startBreath()), 480);
+      }));
+    }
+    $('#pBack').textContent = i === 0 ? 'トップへもどる' : 'もどる';
+    show('profile');
+    if (page.key === 'nickname' && matchMedia('(pointer: fine)').matches) $('#nickname').focus();
+  }
+
+  function startBreath() {
+    show('breath');
+    const txt = $('#breathText');
+    txt.textContent = '吸って…';
+    const t1 = setTimeout(() => { txt.textContent = '吐いて…'; }, 4000);
+    const t2 = setTimeout(go, 8000);
+    function go() { clearTimeout(t1); clearTimeout(t2); state.step = -1; next(); }
+    $('#skipBreath').onclick = go;
+  }
+
   function restart() {
     if (state.stopBloom) { state.stopBloom(); state.stopBloom = null; }
     // 保存URLから開いた他の人の結果なら、プロフィールも引き継がない
     if (state.restored) Object.assign(state, { nickname: '', gender: null, age: null });
     Object.assign(state, { step: -1, fills: {}, answers: {}, behavior: {}, qviews: {}, active: null, result: null, restored: false, shareHash: '' });
-    $('#nickname').value = state.nickname;
-    syncProfile();
     history.replaceState(null, '', location.pathname + location.search);
     setTint('#FBF7F2');
     updateLastLink();
     show('intro');
-  }
-
-  function syncProfile() {
-    [['gender', '#genderSeg'], ['age', '#ageSeg']].forEach(([key, sel]) => {
-      $(sel).querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(state[key] !== null && String(state[key]) === x.dataset.v)));
-    });
-    $('#startBtn').disabled = state.gender === null || state.age === null;
   }
 
   function updateLastLink() {
@@ -564,35 +617,14 @@
     A.Ambient.init($('#ambient'));
     buildPalette();
 
-    // 性別・年代の選択（両方選ぶと開始できる）
-    const segs = { gender: $('#genderSeg'), age: $('#ageSeg') };
-    const refreshStart = () => {
-      const ok = state.gender !== null && state.age !== null;
-      $('#startBtn').disabled = !ok;
-      $('#profileNote').classList.toggle('need', !ok && (state.gender !== null || state.age !== null));
-    };
-    Object.entries(segs).forEach(([key, el]) => {
-      el.addEventListener('click', (e) => {
-        const b = e.target.closest('button'); if (!b) return;
-        el.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-        state[key] = key === 'age' ? Number(b.dataset.v) : b.dataset.v;
-        refreshStart();
-      });
-      el.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', 'false'));
-    });
-
+    // 「アトリエに入る」→ お名前・性別・年代を1ページずつたずねてから、深呼吸へ
     $('#startBtn').addEventListener('click', () => {
-      state.nickname = $('#nickname').value.trim();
       A.Sound.ensure();
       A.Music.start();
       A.Sound.play('#F3C9CF', 0.6);
-      show('breath');
-      const txt = $('#breathText');
-      const t1 = setTimeout(() => { txt.textContent = '吐いて…'; }, 4000);
-      const t2 = setTimeout(go, 8000);
-      function go() { clearTimeout(t1); clearTimeout(t2); state.step = -1; next(); }
-      $('#skipBreath').onclick = go;
+      renderProfile(0);
     });
+    $('#pBack').addEventListener('click', () => (state.pstep > 0 ? renderProfile(state.pstep - 1) : show('intro')));
     $('#nextBtn').addEventListener('click', next);
     $('#logoBtn').addEventListener('click', () => { if (confirm('はじめに戻りますか？（塗った色はリセットされます）')) restart(); });
     // 音のON/OFF（BGMと色の音の両方）。設定はこの端末に記憶する

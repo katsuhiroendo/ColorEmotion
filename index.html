@@ -54,28 +54,21 @@
           あなたが選んだ色、その明るさと鮮やかさ、組み合わせ、<br class="pc">そして<em>迷った時間</em>までを読み解いて、<br>
           今の感情・本当の性格・これからの未来・幸せになれる相手をお届けします。
         </p>
-        <label class="nick">
-          <span>お名前（ニックネーム・任意）</span>
-          <input id="nickname" type="text" maxlength="12" placeholder="例）さくら" autocomplete="nickname">
-        </label>
-        <div class="profile">
-          <fieldset class="seg" id="genderSeg">
-            <legend>性別</legend>
-            <div class="seg-row">
-              <button type="button" data-v="f">女性</button><button type="button" data-v="m">男性</button><button type="button" data-v="n">答えない</button>
-            </div>
-          </fieldset>
-          <fieldset class="seg" id="ageSeg">
-            <legend>年代</legend>
-            <div class="seg-row">
-              <button type="button" data-v="1">10代</button><button type="button" data-v="2">20代</button><button type="button" data-v="3">30代</button><button type="button" data-v="4">40代</button><button type="button" data-v="5">50代</button><button type="button" data-v="6">60代以上</button><button type="button" data-v="0">答えない</button>
-            </div>
-          </fieldset>
-          <p class="profile-note" id="profileNote">性別と年代を選ぶと、同じ世代・性別の色の好みの傾向と比べて、より細やかに診断します</p>
-        </div>
-        <button class="btn btn-primary" id="startBtn" disabled>アトリエに入る</button>
+        <button class="btn btn-primary" id="startBtn">アトリエに入る</button>
         <p class="intro-note">所要時間 約3分 ／ ピアノのBGMと、塗るたびにやさしい音が流れます</p>
         <a class="intro-last" id="lastResult" href="#" hidden>前回の診断結果をひらく</a>
+      </div>
+    </section>
+
+    <!-- はじめの質問（お名前・性別・年代を1ページずつ） -->
+    <section class="screen" id="screen-profile">
+      <div class="question profile-q">
+        <p class="scene-layer" id="pStep"></p>
+        <div class="p-dots" id="pDots" aria-hidden="true"></div>
+        <h2 class="scene-title" id="pTitle"></h2>
+        <p class="story" id="pLead"></p>
+        <div id="pBody"></div>
+        <button class="btn btn-ghost p-back" id="pBack" type="button">もどる</button>
       </div>
     </section>
 
